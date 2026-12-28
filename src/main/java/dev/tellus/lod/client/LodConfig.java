@@ -11,8 +11,8 @@ public final class LodConfig {
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
         ENABLED = b.comment("Draw the far terrain.").define("enabled", true);
-        DISTANCE = b.comment("How far the far terrain goes, in chunks. 4096 is the usual; more, up to 32768, is experimental.")
-                .defineInRange("distance", 4096, 32, 32768);
+        DISTANCE = b.comment("How far the far terrain goes, in chunks. Up to 32768 is the usual; more, up to 262144, is experimental.")
+                .defineInRange("distance", 32768, 32, 262144);
         MEMORY = b.comment("Most video memory for prepared terrain, MB. A limit, not taken at once.").defineInRange("memory_mb", 256, 64, 2048);
         THREADS = b.comment("Threads that prepare terrain; 0: half of the processor's.").defineInRange("threads", 0, 0, 16);
         DISK_CACHE = b.comment("Keep prepared terrain in the world's folder, so that it is not worked out again.").define("disk_cache", true);

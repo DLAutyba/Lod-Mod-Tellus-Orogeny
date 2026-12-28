@@ -81,9 +81,9 @@ class LodCoreTest {
 
     @Test
     void theFarthestReachStaysAFewHundredSquares() {
-        double reach = 32768 * 16;
+        double reach = 262144 * 16;
         Selection s = new Selection(0.5, 0.5, 0, reach, k -> 1.5, k -> true);
-        assertTrue(s.draw.size() < 900, "drawn " + s.draw.size());
+        assertTrue(s.draw.size() < 1200, "drawn " + s.draw.size());
         for (double x = -reach * 0.7; x < reach * 0.7; x += 4099) assertEquals(1, over(s, x, x * 0.37), "at " + x);
     }
 

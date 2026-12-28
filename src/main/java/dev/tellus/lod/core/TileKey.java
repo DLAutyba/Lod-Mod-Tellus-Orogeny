@@ -4,7 +4,7 @@ package dev.tellus.lod.core;
 public record TileKey(int level, int x, int z) {
     public static final int QUADS = 32;
     public static final int FINEST_CELL = 4;
-    public static final int MAX_LEVEL = 10;
+    public static final int MAX_LEVEL = 13;
 
     /** The level of the largest squares used for a far terrain of that reach: coarser ones would only cost time. */
     public static int rootLevel(double reach) {
