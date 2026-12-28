@@ -1,0 +1,31 @@
+modLoader="javafml"
+loaderVersion="${loader_version_range}"
+license="${mod_license}"
+
+[[mods]]
+modId="${mod_id}"
+version="${mod_version}"
+displayName="${mod_name}"
+authors="DLAutyba"
+description='''
+Far terrain (LOD) for Tellus Orogeny, computed from the generator itself without making chunks.
+'''
+
+[[dependencies.${mod_id}]]
+    modId="neoforge"
+    type="required"
+    versionRange="${neo_version_range}"
+    side="CLIENT"
+
+[[dependencies.${mod_id}]]
+    modId="minecraft"
+    type="required"
+    versionRange="${minecraft_version_range}"
+    side="CLIENT"
+
+[[dependencies.${mod_id}]]
+    modId="tellus_orogeny"
+    type="optional"
+    versionRange="[0.8.18,)"
+    ordering="AFTER"
+    side="CLIENT"

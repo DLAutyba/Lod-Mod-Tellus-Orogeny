@@ -1,0 +1,202 @@
+package dev.tellus.lod.client;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.shaders.FogShape;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.VertexBuffer;
+import dev.tellus.lod.TellusLod;
+import dev.tellus.lod.core.Selection;
+import dev.tellus.lod.core.TerrainSource;
+import dev.tellus.lod.core.TileKey;
+import dev.tellus.lod.source.TellusSource;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.FogRenderer;
+import net.minecraft.client.renderer.ShaderInstance;
+import net.minecraft.client.renderer.culling.Frustum;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.material.FogType;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.ModList;
+import net.neoforged.fml.config.ModConfig;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.CustomizeGuiOverlayEvent;
+import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
+import net.neoforged.neoforge.client.event.RegisterShadersEvent;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.client.event.ViewportEvent;
+import net.neoforged.neoforge.client.gui.ConfigurationScreen;
+import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
+import net.neoforged.neoforge.common.NeoForge;
+import org.joml.Matrix4f;
+import org.lwjgl.glfw.GLFW;
+import org.lwjgl.opengl.GL11;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+
+/** Ties the far terrain to the game: draws it behind the chunks, right after the sky. */
+public final class LodClient {
+    /** A square is split while nearer than this many of its own sizes. */
+    private static final double DETAIL = 1.5;
+    private static final KeyMapping TOGGLE = new KeyMapping("key.tellus_lod.toggle",
+            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K, "key.categories.tellus_lod");
+
+    private static ShaderInstance shader;
+    private static TileStore store;
+    private static Level storeLevel;
+    private static long frame;
+    private static int drawn, wanted;
+
+    private LodClient() {}
+
+    public static void init(IEventBus modBus, ModContainer container) {
+        container.registerConfig(ModConfig.Type.CLIENT, LodConfig.SPEC);
+        container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
+        modBus.addListener((RegisterKeyMappingsEvent e) -> e.register(TOGGLE));
+        modBus.addListener(LodClient::shaders);
+        NeoForge.EVENT_BUS.addListener(LodClient::render);
+        NeoForge.EVENT_BUS.addListener(LodClient::fog);
+        NeoForge.EVENT_BUS.addListener(LodClient::tick);
+        NeoForge.EVENT_BUS.addListener(LodClient::debug);
+        NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut e) -> drop());
+    }
+
+    private static void shaders(RegisterShadersEvent event) {
+        try {
+            event.registerShader(new ShaderInstance(event.getResourceProvider(),
+                    ResourceLocation.fromNamespaceAndPath(TellusLod.MODID, "lod"), DefaultVertexFormat.POSITION_COLOR), s -> shader = s);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static void tick(ClientTickEvent.Post event) {
+        while (TOGGLE.consumeClick()) {
+            boolean on = !LodConfig.ENABLED.get();
+            LodConfig.ENABLED.set(on);
+            LodConfig.ENABLED.save();
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.player != null) mc.player.displayClientMessage(Component.translatable(on ? "tellus_lod.on" : "tellus_lod.off"), true);
+        }
+    }
+
+    private static void drop() {
+        if (store != null) store.close();
+        store = null;
+        storeLevel = null;
+    }
+
+    /**
+     * The store of the world being shown, or null when there is nothing to read: only the overworld of a world of this
+     * computer (also opened to the LAN) that Tellus Orogeny generates. A client of a server knows no seed and gets none.
+     */
+    private static TileStore store() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level != storeLevel) {
+            drop();
+            storeLevel = mc.level;
+            MinecraftServer server = mc.getSingleplayerServer();
+            if (mc.level != null && server != null && mc.level.dimension() == Level.OVERWORLD && ModList.get().isLoaded("tellus_orogeny")) {
+                TerrainSource source = TellusSource.of(server.overworld());
+                if (source != null) {
+                    int threads = LodConfig.THREADS.get();
+                    store = new TileStore(source, threads > 0 ? threads : Math.max(1, Runtime.getRuntime().availableProcessors() / 3));
+                }
+            }
+        }
+        return store;
+    }
+
+    private static double reach() {
+        return LodConfig.DISTANCE.get() * 16.0;
+    }
+
+    private static void render(RenderLevelStageEvent event) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_SKY || shader == null || !LodConfig.ENABLED.get()) return;
+        TileStore tiles = store();
+        if (tiles == null) return;
+        frame++;
+        Minecraft mc = Minecraft.getInstance();
+        Vec3 eye = event.getCamera().getPosition();
+        Selection s = new Selection(eye.x, eye.z, eye.y - 200, reach(), DETAIL, tiles::has);
+
+        // The game's projection with its own far end: depth alone changes, so view bobbing and zoom stay.
+        float near = 4, far = (float) (reach() * 2 + 4096);
+        float a = -(far + near) / (far - near), b = -2 * far * near / (far - near);
+        Matrix4f projection = new Matrix4f(event.getProjectionMatrix());
+        projection.m02(-a * projection.m03());
+        projection.m12(-a * projection.m13());
+        projection.m22(-a * projection.m23());
+        projection.m32(-a * projection.m33() + b);
+
+        // Not the game's frustum: that one ends at the game's render distance.
+        Frustum frustum = new Frustum(event.getModelViewMatrix(), projection);
+        frustum.prepare(eye.x, eye.y, eye.z);
+
+        // What is in view is prepared first; the rest after it.
+        for (int i = 0; i < s.want.size(); i++) {
+            Selection.Want w = s.want.get(i);
+            TileKey k = w.key();
+            if (!frustum.isVisible(new AABB(k.minX(), -144, k.minZ(), k.minX() + k.size(), 704, k.minZ() + k.size()))) {
+                s.want.set(i, new Selection.Want(k, w.urgency() * 3 + 0.5));
+            }
+        }
+        wanted = s.want.size();
+        tiles.request(s.want);
+        tiles.upload(frame);
+
+        float[] fog = RenderSystem.getShaderFogColor();
+        float clip = Math.max(0, mc.options.getEffectiveRenderDistance() * 16 * 0.6f);
+        shader.safeGetUniform("LodFogColor").set(fog[0], fog[1], fog[2], 1);
+        shader.safeGetUniform("LodRange").set(clip, (float) reach() * 0.6f, (float) reach());
+
+        RenderSystem.enableDepthTest();
+        RenderSystem.depthFunc(GL11.GL_LEQUAL);
+        RenderSystem.depthMask(true);
+        RenderSystem.disableBlend();
+        RenderSystem.disableCull();
+        drawn = 0;
+        for (TileKey k : s.draw) {
+            TileStore.Tile t = tiles.get(k);
+            t.used = frame;
+            if (!frustum.isVisible(new AABB(k.minX(), t.minY, k.minZ(), k.minX() + k.size(), t.maxY, k.minZ() + k.size()))) continue;
+            shader.safeGetUniform("TileOffset").set((float) (k.minX() - eye.x), (float) -eye.y, (float) (k.minZ() - eye.z));
+            t.buffer.bind();
+            t.buffer.drawWithShader(event.getModelViewMatrix(), projection, shader);
+            drawn++;
+        }
+        VertexBuffer.unbind();
+        RenderSystem.enableCull();
+        // The chunks of the game come over all of it, whatever their depth.
+        RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+        tiles.trim((long) LodConfig.MEMORY.get() << 20, frame);
+    }
+
+    /** The game hides its last chunks in fog; with land behind them that fog would be a wall in front of it. */
+    private static void fog(ViewportEvent.RenderFog event) {
+        if (store == null || !LodConfig.ENABLED.get() || event.getType() != FogType.NONE || event.getMode() != FogRenderer.FogMode.FOG_TERRAIN) return;
+        event.setNearPlaneDistance((float) reach() * 0.6f);
+        event.setFarPlaneDistance((float) reach());
+        event.setFogShape(FogShape.CYLINDER);
+        event.setCanceled(true);
+    }
+
+    private static void debug(CustomizeGuiOverlayEvent.DebugText event) {
+        if (!Minecraft.getInstance().getDebugOverlay().showDebugScreen()) return;
+        if (store == null) {
+            event.getLeft().add("Tellus LOD: no Tellus Orogeny world of this computer");
+            return;
+        }
+        event.getLeft().add("Tellus LOD: " + (LodConfig.ENABLED.get() ? "drawn " + drawn + ", waiting " + wanted : "off (K)"));
+        event.getLeft().add("Tellus LOD: " + store.stats());
+    }
+}

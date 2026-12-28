@@ -1,0 +1,11 @@
+{
+  "key.tellus_lod.toggle": "Far terrain on/off",
+  "key.categories.tellus_lod": "Tellus LOD",
+  "tellus_lod.on": "Far terrain: on",
+  "tellus_lod.off": "Far terrain: off",
+  "tellus_lod.configuration.title": "Tellus LOD",
+  "tellus_lod.configuration.enabled": "Enabled",
+  "tellus_lod.configuration.distance": "Distance (chunks)",
+  "tellus_lod.configuration.memory_mb": "Video memory limit (MB)",
+  "tellus_lod.configuration.threads": "Threads (0 = auto)"
+}
