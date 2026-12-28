@@ -47,8 +47,11 @@ import java.io.UncheckedIOException;
 
 /** Ties the far terrain to the game: draws it behind the chunks, right after the sky. */
 public final class LodClient {
-    /** A square is split while nearer than this many of its own sizes. */
-    private static final double DETAIL = 1.5;
+    /**
+     * A square is split while nearer than this many of its own sizes. The first picture is made at this much; what the
+     * sharpness of the settings asks beyond it is prepared after.
+     */
+    private static final double FIRST_DETAIL = 1.5;
     private static final double MOST_ZOOM = 8;
     private static final KeyMapping TOGGLE = new KeyMapping("key.tellus_lod.toggle",
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K, "key.categories.tellus_lod");
@@ -59,6 +62,9 @@ public final class LodClient {
     private static long frame;
     private static int drawn, wanted;
     private static double lastZoom = 1;
+    private static final double FAST = 20, AHEAD_SECONDS = 4;
+    private static Vec3 lastEye, velocity = Vec3.ZERO;
+    private static long lastNanos;
 
     private LodClient() {}
 
@@ -163,25 +169,41 @@ public final class LodClient {
         // Through a zoom (a mod or the spyglass) far things look near: what is in view is made finer by as much.
         double zoom = zoom(event.getProjectionMatrix().m11());
         lastZoom = zoom;
-        Selection s = new Selection(eye.x, eye.z, eye.y - 200, reach(),
-                k -> zoom > 1 && inView(frustum, k) ? DETAIL * zoom : DETAIL, tiles::has);
+        double detail = LodConfig.DETAIL.get(), above = Math.max(0, eye.y - 200);
+        Selection s = new Selection(eye.x, eye.z, above, reach(),
+                k -> zoom > 1 && inView(frustum, k) ? detail * zoom : detail, tiles::has);
 
         // What is in view is prepared first; the rest after it.
         for (int i = 0; i < s.want.size(); i++) {
             Selection.Want w = s.want.get(i);
             TileKey k = w.key();
-            if (!inView(frustum, k)) {
-                s.want.set(i, new Selection.Want(k, w.urgency() * 3 + 0.5));
-            }
+            boolean seen = inView(frustum, k);
+            double urgency = seen ? w.urgency() : w.urgency() * 3 + 0.5;
+            // What only sharpens waits until the whole first picture is there.
+            if (!(zoom > 1 && seen) && sharpensOnly(k, eye, above)) urgency += 100;
+            s.want.set(i, new Selection.Want(k, urgency));
         }
         wanted = s.want.size();
+
+        // Flying fast, what will be near in a few seconds is prepared next to what is near now.
+        Vec3 speed = speed(eye);
+        if (speed.horizontalDistanceSqr() > FAST * FAST) {
+            double px = eye.x + speed.x * AHEAD_SECONDS, pz = eye.z + speed.z * AHEAD_SECONDS;
+            for (Selection.Want w : new Selection(px, pz, above, reach(), k -> detail, tiles::has).want) {
+                s.want.add(new Selection.Want(w.key(), w.urgency() + 0.5));
+            }
+        }
         tiles.request(s.want);
         tiles.upload(frame);
+        for (TileKey k : s.keep) {
+            TileStore.Tile t = tiles.get(k);
+            if (t != null) t.used = frame;
+        }
 
         float[] fog = RenderSystem.getShaderFogColor();
-        float clip = Math.max(0, mc.options.getEffectiveRenderDistance() * 16 * 0.6f);
+        float sunk = mc.options.getEffectiveRenderDistance() * 16;
         shader.safeGetUniform("LodFogColor").set(fog[0], fog[1], fog[2], 1);
-        shader.safeGetUniform("LodRange").set(clip, (float) reach() * 0.6f, (float) reach());
+        shader.safeGetUniform("LodRange").set(sunk, (float) reach() * 0.6f, (float) reach());
 
         RenderSystem.enableDepthTest();
         RenderSystem.depthFunc(GL11.GL_LEQUAL);
@@ -215,6 +237,24 @@ public final class LodClient {
 
     private static boolean inView(Frustum frustum, TileKey k) {
         return frustum.isVisible(new AABB(k.minX(), -512, k.minZ(), k.minX() + k.size(), 2032, k.minZ() + k.size()));
+    }
+
+    /** Blocks per second, smoothed over about half a second. */
+    private static Vec3 speed(Vec3 eye) {
+        long now = System.nanoTime();
+        double seconds = (now - lastNanos) / 1e9;
+        if (lastEye == null || seconds > 1 || eye.distanceTo(lastEye) > 500) velocity = Vec3.ZERO; // (a jump is no flight)
+        else if (seconds > 0) velocity = velocity.lerp(eye.subtract(lastEye).scale(1 / seconds), Math.min(1, seconds * 2));
+        lastEye = eye;
+        lastNanos = now;
+        return velocity;
+    }
+
+    /** Whether the first, coarse picture would do without this square. */
+    private static boolean sharpensOnly(TileKey k, Vec3 eye, double above) {
+        if (k.level() >= TileKey.rootLevel(reach())) return false;
+        TileKey parent = new TileKey(k.level() + 1, Math.floorDiv(k.x(), 2), Math.floorDiv(k.z(), 2));
+        return Math.hypot(parent.distance(eye.x, eye.z), above) >= FIRST_DETAIL * parent.size();
     }
 
     /** The game hides its last chunks in fog; with land behind them that fog would be a wall in front of it. */

@@ -1,10 +1,15 @@
 package dev.tellus.lod.core;
 
 /**
- * The triangles of one square, made away from the render thread: quads of four vertices, x and z from the square's
- * corner, y as in the world. Skirts hang from the four edges, so no crack shows between squares of different detail.
+ * The faces of one square, made away from the render thread: a column for every cell, as the game's own land is built
+ * of blocks, with flat tops and upright sides. Quads of four vertices, x and z from the square's corner, y as in the
+ * world. Skirts hang from the four edges, so no crack shows between squares of different detail.
  */
 public record TileMesh(float[] pos, int[] rgb, float minY, float maxY) {
+    /** How bright a side that looks east or west, and one that looks north or south, against a top: as the game's blocks. */
+    private static final double SIDE_X = 0.62, SIDE_Z = 0.8;
+    private static final int ROCK = 0x7C7A74;
+
     public int vertices() {
         return rgb.length;
     }
@@ -17,48 +22,54 @@ public record TileMesh(float[] pos, int[] rgb, float minY, float maxY) {
         int n = TileKey.QUADS, cell = key.cell(), w = TileGrid.WIDTH;
         float[] y = grid.y();
         int[] base = grid.rgb();
-        int[] shaded = new int[(n + 1) * (n + 1)];
+        float depth = Math.min(1100, Math.max(16, cell * 3)); // (no land is higher than that over its neighbour)
+        // Higher than this a side is a wall of rock. (More than a tree stands over the ground beside it.)
+        float cliff = Math.max(9, cell * 1.1f);
+        Builder b = new Builder();
         float min = Float.MAX_VALUE, max = -Float.MAX_VALUE;
-        for (int j = 0; j <= n; j++) {
-            for (int i = 0; i <= n; i++) {
-                int at = (j + 1) * w + i + 1;
-                double east = (y[at + 1] - y[at - 1]) / (2.0 * cell), south = (y[at + w] - y[at - w]) / (2.0 * cell);
-                shaded[j * (n + 1) + i] = shade(rock(base[at], Math.hypot(east, south), cell), light(east, south));
-                min = Math.min(min, y[at]);
-                max = Math.max(max, y[at]);
-            }
-        }
-        Builder b = new Builder((n * n + 4 * n) * 4);
         for (int j = 0; j < n; j++) {
             for (int i = 0; i < n; i++) {
-                for (int[] c : new int[][] {{i, j}, {i, j + 1}, {i + 1, j + 1}, {i + 1, j}}) {
-                    b.add(c[0] * cell, y[(c[1] + 1) * w + c[0] + 1], c[1] * cell, shaded[c[1] * (n + 1) + c[0]]);
+                int at = (j + 1) * w + i + 1;
+                float h = y[at], x0 = i * cell, x1 = x0 + cell, z0 = j * cell, z1 = z0 + cell;
+                min = Math.min(min, h);
+                max = Math.max(max, h);
+                double east = (y[at + 1] - y[at - 1]) / (2.0 * cell), south = (y[at + w] - y[at - w]) / (2.0 * cell);
+                // A little of the slope's light on the tops, and no two cells quite alike.
+                int top = shade(base[at], (1 + 0.6 * (light(east, south) - 1)) * grain(key.minX() + i * cell, key.minZ() + j * cell));
+                b.quad(x0, h, z0, x0, h, z1, x1, h, z1, x1, h, z0, top);
+                // The sides to the east and to the south; those to the west and north belong to the cell over there.
+                float e = y[at + 1], so = y[at + w];
+                if (e != h) {
+                    int side = side(base[e < h ? at : at + 1], Math.abs(h - e), cliff, SIDE_X);
+                    b.quad(x1, h, z0, x1, e, z0, x1, e, z1, x1, h, z1, side);
+                }
+                if (so != h) {
+                    int side = side(base[so < h ? at : at + w], Math.abs(h - so), cliff, SIDE_Z);
+                    b.quad(x0, h, z1, x0, so, z1, x1, so, z1, x1, h, z1, side);
                 }
             }
         }
-        float depth = Math.min(1100, Math.max(16, cell * 3)); // (no land is higher than that over its neighbour)
+        float far = n * cell;
         for (int i = 0; i < n; i++) {
-            for (int[] e : new int[][] {{i, 0, i + 1, 0}, {i, n, i + 1, n}, {0, i, 0, i + 1}, {n, i, n, i + 1}}) {
-                float y0 = y[(e[1] + 1) * w + e[0] + 1], y1 = y[(e[3] + 1) * w + e[2] + 1];
-                int c0 = shaded[e[1] * (n + 1) + e[0]], c1 = shaded[e[3] * (n + 1) + e[2]];
-                b.add(e[0] * cell, y0, e[1] * cell, c0);
-                b.add(e[0] * cell, y0 - depth, e[1] * cell, c0);
-                b.add(e[2] * cell, y1 - depth, e[3] * cell, c1);
-                b.add(e[2] * cell, y1, e[3] * cell, c1);
-            }
+            float a = i * cell, c = a + cell;
+            float north = y[w + i + 1], south = y[n * w + i + 1], west = y[(i + 1) * w + 1], east = y[(i + 1) * w + n];
+            b.skirt(a, 0, c, 0, north, depth, shade(base[w + i + 1], SIDE_Z));
+            b.skirt(a, far, c, far, south, depth, shade(base[n * w + i + 1], SIDE_Z));
+            b.skirt(0, a, 0, c, west, depth, shade(base[(i + 1) * w + 1], SIDE_X));
+            b.skirt(far, a, far, c, east, depth, shade(base[(i + 1) * w + n], SIDE_X));
         }
-        return new TileMesh(b.pos, b.rgb, min - depth, max);
+        return new TileMesh(b.positions(), b.colours(), min - depth, max);
     }
 
-    /** Walls are bare rock. (Far off the slopes are evened out, so less of a slope counts there; crowns are no wall.) */
-    private static int rock(int rgb, double slope, int cell) {
-        double from = cell <= 8 ? 1.3 : cell <= 32 ? 0.8 : 0.5;
-        double t = Math.max(0, Math.min(1, (slope - from) / 0.5));
-        int out = 0;
-        for (int shift = 16; shift >= 0; shift -= 8) {
-            out |= (int) ((rgb >> shift & 255) * (1 - t) + (0x7C7A74 >> shift & 255) * t) << shift;
-        }
-        return out;
+    private static int side(int top, float height, float cliff, double light) {
+        return shade(height > cliff ? ROCK : top, light);
+    }
+
+    /** A steady brightness of a cell, a few percent either way. */
+    private static double grain(int x, int z) {
+        int h = x * 0x27D4EB2D ^ z * 0x165667B1;
+        h = (h ^ h >>> 15) * 0x2C1B3C6D;
+        return 0.94 + ((h >>> 16) & 127) / 127.0 * 0.12;
     }
 
     /** Light from the north-west, fairly high; 1 on level ground. */
@@ -75,20 +86,39 @@ public record TileMesh(float[] pos, int[] rgb, float minY, float maxY) {
     }
 
     private static final class Builder {
-        final float[] pos;
-        final int[] rgb;
+        private float[] pos = new float[3 * 8192];
+        private int[] rgb = new int[8192];
         private int at;
 
-        Builder(int vertices) {
-            pos = new float[vertices * 3];
-            rgb = new int[vertices];
+        void quad(float ax, float ay, float az, float bx, float by, float bz, float cx, float cy, float cz,
+                  float dx, float dy, float dz, int colour) {
+            if (at + 4 > rgb.length) {
+                pos = java.util.Arrays.copyOf(pos, pos.length * 2);
+                rgb = java.util.Arrays.copyOf(rgb, rgb.length * 2);
+            }
+            add(ax, ay, az, colour);
+            add(bx, by, bz, colour);
+            add(cx, cy, cz, colour);
+            add(dx, dy, dz, colour);
         }
 
-        void add(float x, float y, float z, int colour) {
+        void skirt(float x0, float z0, float x1, float z1, float top, float depth, int colour) {
+            quad(x0, top, z0, x0, top - depth, z0, x1, top - depth, z1, x1, top, z1, colour);
+        }
+
+        private void add(float x, float y, float z, int colour) {
             pos[at * 3] = x;
             pos[at * 3 + 1] = y;
             pos[at * 3 + 2] = z;
             rgb[at++] = colour;
+        }
+
+        float[] positions() {
+            return java.util.Arrays.copyOf(pos, at * 3);
+        }
+
+        int[] colours() {
+            return java.util.Arrays.copyOf(rgb, at);
         }
     }
 }

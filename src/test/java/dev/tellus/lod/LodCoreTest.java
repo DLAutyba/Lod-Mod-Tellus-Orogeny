@@ -134,11 +134,19 @@ class LodCoreTest {
     }
 
     @Test
+    void partsOfTheLandStandInWhenNotAllAreReady() {
+        int root = TileKey.rootLevel(REACH);
+        TileKey child = new TileKey(root, 0, 0).child(0);
+        Selection s = new Selection(0.5, 0.5, 0, REACH, k -> 1.5, k -> k.equals(child));
+        assertTrue(s.draw.contains(child));
+    }
+
+    @Test
     void meshFromTheEngine() {
         TellusSource source = new TellusSource(new TerrainEngine(12345L, EngineSettings.defaults()));
         for (int level = 0; level <= 6; level += 3) { // one level per way of reading
             TileMesh m = TileMesh.build(new TileKey(level, 1, -1), source.reader());
-            assertEquals((32 * 32 + 4 * 32) * 4, m.vertices());
+            assertTrue(m.vertices() >= (32 * 32 + 4 * 32) * 4 && m.vertices() <= (3 * 32 * 32 + 4 * 32) * 4 && m.vertices() % 4 == 0);
             assertTrue(m.minY() > -1600 && m.maxY() < 800 && m.minY() < m.maxY());
         }
     }

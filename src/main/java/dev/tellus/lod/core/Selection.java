@@ -15,6 +15,8 @@ public final class Selection {
 
     public final List<TileKey> draw = new ArrayList<>();
     public final List<Want> want = new ArrayList<>();
+    /** Ready squares over the ones drawn: not drawn now, but what is shown the moment the fine ones are not enough. */
+    public final List<TileKey> keep = new ArrayList<>();
 
     private final double px, pz, above, reach;
     private final ToDoubleFunction<TileKey> detail;
@@ -49,9 +51,16 @@ public final class Selection {
             int mark = draw.size();
             boolean all = true;
             for (int i = 0; i < 4; i++) all &= cover(key.child(i));
-            if (!has) wanted(key, distance); // (the coarse one first: it fills the view until the fine ones come)
-            if (all) return true;
-            if (!has) return false;
+            if (all) {
+                // Covered. The coarse one is still prepared, after everything else: flying on, it stands in.
+                if (has) keep.add(key);
+                else wanted(key, distance, 50);
+                return true;
+            }
+            if (!has) {
+                wanted(key, distance, 0); // (it fills the view until the fine ones come)
+                return false;
+            }
             draw.subList(mark, draw.size()).clear();
             draw.add(key);
             return true;
@@ -60,15 +69,28 @@ public final class Selection {
             draw.add(key);
             return true;
         }
-        wanted(key, distance);
-        if (key.level() == 0) return false;
-        for (int i = 0; i < 4; i++) if (key.child(i).distance(px, pz) <= reach && !ready.test(key.child(i))) return false;
-        for (int i = 0; i < 4; i++) if (key.child(i).distance(px, pz) <= reach) draw.add(key.child(i));
-        return true;
+        wanted(key, distance, 0);
+        return standIn(key, 2);
     }
 
-    private void wanted(TileKey key, double distance) {
+    /**
+     * Draws whatever finer squares are ready in place of one that is not, also when only some are: a part of the land is
+     * better than none. True when they cover all of it.
+     */
+    private boolean standIn(TileKey key, int deeper) {
+        if (key.level() == 0 || deeper == 0) return false;
+        boolean all = true;
+        for (int i = 0; i < 4; i++) {
+            TileKey child = key.child(i);
+            if (child.distance(px, pz) > reach) continue;
+            if (ready.test(child)) draw.add(child);
+            else all &= standIn(child, deeper - 1);
+        }
+        return all;
+    }
+
+    private void wanted(TileKey key, double distance, double later) {
         // (The very coarse squares take seconds each: not before what is near.)
-        want.add(new Want(key, distance / key.size() + (key.level() >= 8 ? 1 : 0)));
+        want.add(new Want(key, distance / key.size() + (key.level() >= 8 ? 1 : 0) + later));
     }
 }

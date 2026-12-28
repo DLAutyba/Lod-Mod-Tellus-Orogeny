@@ -15,6 +15,7 @@ import dev.tellus.lod.core.TileKey;
 import dev.tellus.lod.core.TileMesh;
 
 import java.io.IOException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -23,8 +24,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -52,7 +51,8 @@ final class TileStore implements AutoCloseable {
     private static final int UPLOADS_PER_FRAME = 8;
     private static final int BYTES_PER_VERTEX = 16;
 
-    private final ExecutorService workers;
+    private final ArrayDeque<TileKey> queue = new ArrayDeque<>();
+    private final Set<TileKey> failed = ConcurrentHashMap.newKeySet();
     private final int threads;
     private final ThreadLocal<TerrainSource.Reader> readers;
     private final Map<TileKey, Tile> tiles = new HashMap<>();
@@ -71,12 +71,12 @@ final class TileStore implements AutoCloseable {
         this.cache = cache;
         this.threads = threads;
         this.readers = ThreadLocal.withInitial(source::reader);
-        this.workers = Executors.newFixedThreadPool(threads, task -> {
-            Thread t = new Thread(task, "Tellus LOD");
+        for (int i = 0; i < threads; i++) {
+            Thread t = new Thread(this::work, "Tellus LOD " + i);
             t.setDaemon(true);
             t.setPriority(Thread.NORM_PRIORITY - 2);
-            return t;
-        });
+            t.start();
+        }
     }
 
     Tile get(TileKey key) {
@@ -87,16 +87,34 @@ final class TileStore implements AutoCloseable {
         return tiles.containsKey(key);
     }
 
-    /** Hands the most urgent squares to idle threads. Only so many at a time, so that what stops being wanted is never made. */
+    /**
+     * Replaces what waits to be made by what is wanted now, the most urgent first. A thread that gets free takes the
+     * first of it, so nothing that stopped being wanted is made, and what became urgent does not stand in line.
+     */
     void request(List<Selection.Want> want) {
         want.sort(Comparator.comparingDouble(Selection.Want::urgency));
-        for (Selection.Want w : want) {
-            if (working.size() >= threads * 4) return;
-            TileKey key = w.key();
-            if (!working.add(key)) continue;
-            workers.execute(() -> {
+        synchronized (queue) {
+            queue.clear();
+            for (Selection.Want w : want) queue.add(w.key());
+            queue.notifyAll();
+        }
+    }
+
+    private TileKey take() throws InterruptedException {
+        synchronized (queue) {
+            while (!closed) {
+                TileKey key = queue.poll();
+                if (key == null) queue.wait();
+                else if (!failed.contains(key) && working.add(key)) return key;
+            }
+            return null;
+        }
+    }
+
+    private void work() {
+        try {
+            for (TileKey key; (key = take()) != null; ) {
                 try {
-                    if (closed) return;
                     long start = System.nanoTime();
                     TileMesh mesh = TileMesh.build(key, grid(key));
                     double millis = (System.nanoTime() - start) / 1e6;
@@ -105,10 +123,14 @@ final class TileStore implements AutoCloseable {
                     }
                     built.add(new Built(key, mesh));
                 } catch (Throwable e) {
-                    // (Stays in "working", so that a square that fails is not tried every frame.)
+                    // (Not tried again: it would fail the same way every frame.)
+                    failed.add(key);
+                    working.remove(key);
                     TellusLod.LOGGER.error("Could not prepare {}", key, e);
                 }
-            });
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -183,8 +205,11 @@ final class TileStore implements AutoCloseable {
     @Override
     public void close() {
         closed = true;
-        // (Not interrupting: that would break a file being written.)
-        workers.shutdown();
+        // (Not interrupting: that would break a file being written. Threads stop after their square.)
+        synchronized (queue) {
+            queue.clear();
+            queue.notifyAll();
+        }
         tiles.values().forEach(t -> t.buffer.close());
         tiles.clear();
         scratch.close();
