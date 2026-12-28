@@ -3,16 +3,24 @@ package dev.tellus.lod;
 import dev.tellus.engine.EngineSettings;
 import dev.tellus.engine.TerrainEngine;
 import dev.tellus.lod.core.Selection;
+import dev.tellus.lod.core.TileCache;
+import dev.tellus.lod.core.TileGrid;
 import dev.tellus.lod.core.TileKey;
 import dev.tellus.lod.core.TileMesh;
 import dev.tellus.lod.source.TellusSource;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import java.util.HashSet;
 import java.util.Random;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class LodCoreTest {
@@ -77,6 +85,41 @@ class LodCoreTest {
         Selection s = new Selection(0.5, 0.5, 0, reach, k -> 1.5, k -> true);
         assertTrue(s.draw.size() < 900, "drawn " + s.draw.size());
         for (double x = -reach * 0.7; x < reach * 0.7; x += 4099) assertEquals(1, over(s, x, x * 0.37), "at " + x);
+    }
+
+    @Test
+    void cacheGivesBackWhatWasSavedAndSurvivesDamage(@TempDir Path root) throws Exception {
+        TileKey key = new TileKey(2, -3, 5);
+        TileGrid grid = TileGrid.sample(key, (x, z, cell, out) -> {
+            out.y = x * 0.5f + z;
+            out.rgb = x * 31 + z & 0xFFFFFF;
+        });
+        TileCache cache = TileCache.open(root, "world A");
+        assertNull(cache.load(key));
+        cache.save(key, grid);
+        assertArrayEquals(grid.y(), cache.load(key).y());
+        assertArrayEquals(grid.rgb(), cache.load(key).rgb());
+        try (var files = Files.walk(root)) {
+            Path file = files.filter(f -> f.toString().endsWith(".tile")).findFirst().orElseThrow();
+            Files.write(file, new byte[] {1, 2, 3});
+        }
+        assertNull(cache.load(key));
+        cache.save(key, grid);
+        assertNull(TileCache.open(root, "world B").load(key));
+        assertNull(TileCache.open(root, "world A").load(key), "what was kept for another terrain is deleted");
+    }
+
+    @Test
+    void sparseSamplingKeepsThePointsItReads() {
+        TileKey key = new TileKey(9, 0, 0);
+        TileGrid g = TileGrid.sample(key, (x, z, cell, out) -> {
+            out.y = x / (float) cell + 2 * z / (float) cell;
+            out.rgb = 0x102030;
+        });
+        // A slope stays a slope between the points read.
+        for (int j = 0; j < TileGrid.WIDTH; j++)
+            for (int i = 0; i < TileGrid.WIDTH; i++) assertEquals((i - 1) + 2 * (j - 1), g.y()[j * TileGrid.WIDTH + i], 0.01);
+        assertEquals(0x102030, g.rgb()[40]);
     }
 
     @Test

@@ -35,6 +35,19 @@ public final class TellusSource implements TerrainSource {
         return new TellusSource(generator.engine(level.getChunkSource().randomState()));
     }
 
+    /** Everything about a world of Tellus that decides what its land is. */
+    public static String fingerprint(ServerLevel level) {
+        TellusChunkGenerator generator = (TellusChunkGenerator) level.getChunkSource().getGenerator();
+        int algorithm;
+        try {
+            // (Read at run time: written as a constant it would be the one this mod was built against.)
+            algorithm = TerrainEngine.class.getField("ALGORITHM_VERSION").getInt(null);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+        return level.getSeed() + "|" + generator.settings() + "|" + algorithm;
+    }
+
     @Override
     public Reader reader() {
         TerrainEngine.Column c = new TerrainEngine.Column();

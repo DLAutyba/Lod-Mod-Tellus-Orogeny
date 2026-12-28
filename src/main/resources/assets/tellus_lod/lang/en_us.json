@@ -7,5 +7,6 @@
   "tellus_lod.configuration.enabled": "Enabled",
   "tellus_lod.configuration.distance": "Distance (chunks)",
   "tellus_lod.configuration.memory_mb": "Video memory limit (MB)",
+  "tellus_lod.configuration.disk_cache": "Keep on disk",
   "tellus_lod.configuration.threads": "Threads (0 = auto)"
 }

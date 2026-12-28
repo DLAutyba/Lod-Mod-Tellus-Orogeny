@@ -7,5 +7,6 @@
   "tellus_lod.configuration.enabled": "Включён",
   "tellus_lod.configuration.distance": "Дальность (чанки)",
   "tellus_lod.configuration.memory_mb": "Предел видеопамяти (МБ)",
+  "tellus_lod.configuration.disk_cache": "Хранить на диске",
   "tellus_lod.configuration.threads": "Потоки (0 = авто)"
 }

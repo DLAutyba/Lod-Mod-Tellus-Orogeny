@@ -4,7 +4,7 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 
 /** {@code config/tellus_lod-client.toml}, or Mods, Tellus LOD, Config. */
 public final class LodConfig {
-    public static final ModConfigSpec.BooleanValue ENABLED;
+    public static final ModConfigSpec.BooleanValue ENABLED, DISK_CACHE;
     public static final ModConfigSpec.IntValue DISTANCE, MEMORY, THREADS;
     public static final ModConfigSpec SPEC;
 
@@ -14,7 +14,8 @@ public final class LodConfig {
         DISTANCE = b.comment("How far the far terrain goes, in chunks. 4096 is the usual; more, up to 32768, is experimental.")
                 .defineInRange("distance", 4096, 32, 32768);
         MEMORY = b.comment("Most video memory for prepared terrain, MB. A limit, not taken at once.").defineInRange("memory_mb", 256, 64, 2048);
-        THREADS = b.comment("Threads that prepare terrain; 0: a third of the processor's.").defineInRange("threads", 0, 0, 16);
+        THREADS = b.comment("Threads that prepare terrain; 0: half of the processor's.").defineInRange("threads", 0, 0, 16);
+        DISK_CACHE = b.comment("Keep prepared terrain in the world's folder, so that it is not worked out again.").define("disk_cache", true);
         SPEC = b.build();
     }
 

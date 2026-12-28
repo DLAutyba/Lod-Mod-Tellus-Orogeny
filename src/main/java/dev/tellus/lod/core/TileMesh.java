@@ -10,18 +10,13 @@ public record TileMesh(float[] pos, int[] rgb, float minY, float maxY) {
     }
 
     public static TileMesh build(TileKey key, TerrainSource.Reader source) {
-        int n = TileKey.QUADS, cell = key.cell(), w = n + 3;
-        float[] y = new float[w * w];
-        int[] base = new int[w * w];
-        TerrainSource.Point p = new TerrainSource.Point();
-        // One point more on every side, for the shading of the edges.
-        for (int j = 0; j < w; j++) {
-            for (int i = 0; i < w; i++) {
-                source.read(key.minX() + (i - 1) * cell, key.minZ() + (j - 1) * cell, cell, p);
-                y[j * w + i] = p.y;
-                base[j * w + i] = p.rgb;
-            }
-        }
+        return build(key, TileGrid.sample(key, source));
+    }
+
+    public static TileMesh build(TileKey key, TileGrid grid) {
+        int n = TileKey.QUADS, cell = key.cell(), w = TileGrid.WIDTH;
+        float[] y = grid.y();
+        int[] base = grid.rgb();
         int[] shaded = new int[(n + 1) * (n + 1)];
         float min = Float.MAX_VALUE, max = -Float.MAX_VALUE;
         for (int j = 0; j <= n; j++) {

@@ -8,6 +8,7 @@ import com.mojang.blaze3d.vertex.VertexBuffer;
 import dev.tellus.lod.TellusLod;
 import dev.tellus.lod.core.Selection;
 import dev.tellus.lod.core.TerrainSource;
+import dev.tellus.lod.core.TileCache;
 import dev.tellus.lod.core.TileKey;
 import dev.tellus.lod.source.TellusSource;
 import net.minecraft.client.KeyMapping;
@@ -20,6 +21,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.material.FogType;
+import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
@@ -111,11 +113,27 @@ public final class LodClient {
                 TerrainSource source = TellusSource.of(server.overworld());
                 if (source != null) {
                     int threads = LodConfig.THREADS.get();
-                    store = new TileStore(source, threads > 0 ? threads : Math.max(1, Runtime.getRuntime().availableProcessors() / 3));
+                    store = new TileStore(source, LodConfig.DISK_CACHE.get() ? cache(server) : null,
+                            threads > 0 ? threads : Math.max(1, Runtime.getRuntime().availableProcessors() / 2));
                 }
             }
         }
         return store;
+    }
+
+    /** In the world's own folder: it goes when the world is deleted. */
+    private static TileCache cache(MinecraftServer server) {
+        try {
+            return TileCache.open(server.getWorldPath(LevelResource.ROOT).resolve("tellus_lod"), TellusSource.fingerprint(server.overworld())
+                    + "|" + version("tellus_orogeny") + "|" + version(TellusLod.MODID));
+        } catch (IOException | RuntimeException e) {
+            TellusLod.LOGGER.warn("Far terrain will not be kept on disk", e);
+            return null;
+        }
+    }
+
+    private static String version(String mod) {
+        return ModList.get().getModContainerById(mod).orElseThrow().getModInfo().getVersion().toString();
     }
 
     private static double reach() {

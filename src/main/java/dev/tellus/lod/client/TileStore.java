@@ -9,9 +9,12 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.tellus.lod.TellusLod;
 import dev.tellus.lod.core.Selection;
 import dev.tellus.lod.core.TerrainSource;
+import dev.tellus.lod.core.TileCache;
+import dev.tellus.lod.core.TileGrid;
 import dev.tellus.lod.core.TileKey;
 import dev.tellus.lod.core.TileMesh;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -22,6 +25,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * The prepared squares of one world: made on worker threads, put on the graphics card on the render thread a few per
@@ -55,10 +60,15 @@ final class TileStore implements AutoCloseable {
     private final ConcurrentLinkedQueue<Built> built = new ConcurrentLinkedQueue<>();
     private final ByteBufferBuilder scratch = new ByteBufferBuilder(1 << 17);
     private volatile boolean closed;
+    /** Null when nothing is kept on disk. */
+    private final TileCache cache;
+    private final AtomicInteger read = new AtomicInteger();
+    private final AtomicBoolean warned = new AtomicBoolean();
     private long bytes, made, dropped;
     private double buildMillis;
 
-    TileStore(TerrainSource source, int threads) {
+    TileStore(TerrainSource source, TileCache cache, int threads) {
+        this.cache = cache;
         this.threads = threads;
         this.readers = ThreadLocal.withInitial(source::reader);
         this.workers = Executors.newFixedThreadPool(threads, task -> {
@@ -81,14 +91,14 @@ final class TileStore implements AutoCloseable {
     void request(List<Selection.Want> want) {
         want.sort(Comparator.comparingDouble(Selection.Want::urgency));
         for (Selection.Want w : want) {
-            if (working.size() >= threads * 2) return;
+            if (working.size() >= threads * 4) return;
             TileKey key = w.key();
             if (!working.add(key)) continue;
             workers.execute(() -> {
                 try {
                     if (closed) return;
                     long start = System.nanoTime();
-                    TileMesh mesh = TileMesh.build(key, readers.get());
+                    TileMesh mesh = TileMesh.build(key, grid(key));
                     double millis = (System.nanoTime() - start) / 1e6;
                     synchronized (this) {
                         buildMillis = buildMillis == 0 ? millis : buildMillis * 0.95 + millis * 0.05;
@@ -100,6 +110,23 @@ final class TileStore implements AutoCloseable {
                 }
             });
         }
+    }
+
+    private TileGrid grid(TileKey key) {
+        TileGrid kept = cache == null ? null : cache.load(key);
+        if (kept != null) {
+            read.incrementAndGet();
+            return kept;
+        }
+        TileGrid grid = TileGrid.sample(key, readers.get());
+        if (cache != null) {
+            try {
+                cache.save(key, grid);
+            } catch (IOException e) {
+                if (warned.compareAndSet(false, true)) TellusLod.LOGGER.warn("Far terrain cannot be kept on disk", e);
+            }
+        }
+        return grid;
     }
 
     void upload(long frame) {
@@ -149,14 +176,15 @@ final class TileStore implements AutoCloseable {
         synchronized (this) {
             millis = buildMillis;
         }
-        return String.format("tiles %d, %d MB, preparing %d, made %d, dropped %d, %.0f ms per tile",
-                tiles.size(), bytes >> 20, working.size(), made, dropped, millis);
+        return String.format("tiles %d, %d MB, preparing %d, made %d (%d from disk), dropped %d, %.0f ms per tile",
+                tiles.size(), bytes >> 20, working.size(), made, read.get(), dropped, millis);
     }
 
     @Override
     public void close() {
         closed = true;
-        workers.shutdownNow();
+        // (Not interrupting: that would break a file being written.)
+        workers.shutdown();
         tiles.values().forEach(t -> t.buffer.close());
         tiles.clear();
         scratch.close();
