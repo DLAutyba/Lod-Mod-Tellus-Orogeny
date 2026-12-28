@@ -6,6 +6,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexBuffer;
 import dev.tellus.lod.TellusLod;
+import dev.tellus.lod.core.AutoQuality;
 import dev.tellus.lod.core.Selection;
 import dev.tellus.lod.core.TerrainSource;
 import dev.tellus.lod.core.TileCache;
@@ -41,6 +42,7 @@ import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 import net.neoforged.neoforge.common.NeoForge;
 import org.joml.Matrix4f;
 import org.lwjgl.glfw.GLFW;
+import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
 
 import java.io.IOException;
@@ -61,6 +63,10 @@ public final class LodClient {
     /** How much is made fine beyond each side of the screen, as a part of half its width. */
     private static final double OVERSCAN = 0.3;
     private static final ZoomSharpness SHARPNESS = new ZoomSharpness();
+    private static final AutoQuality QUALITY = new AutoQuality();
+    /** MB for squares on the video card when it sets itself; 0 until asked. */
+    private static int autoBudget;
+    private static long frameNanos;
     private static final KeyMapping TOGGLE = new KeyMapping("key.tellus_lod.toggle",
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K, "key.categories.tellus_lod");
 
@@ -182,14 +188,24 @@ public final class LodClient {
         // Through a zoom (a mod or the spyglass) far things look near: what is in view is made finer by as much.
         double zoom = zoom(event.getProjectionMatrix().m11());
         lastZoom = zoom;
-        double detail = LodConfig.DETAIL.get(), above = Math.max(0, eye.y - 200);
+        boolean auto = LodConfig.AUTO.get();
+        if (autoBudget == 0) autoBudget = AutoQuality.budget(videoMemory(), Runtime.getRuntime().maxMemory() >> 20);
+        long limit = (long) (auto ? autoBudget : LodConfig.MEMORY.get()) << 20;
+        double detail = auto ? QUALITY.detail() : LodConfig.DETAIL.get(), above = Math.max(0, eye.y - 200);
         double sharp = SHARPNESS.detail(detail, zoom), aside = zoom > NARROW_ZOOM ? FIRST_DETAIL : detail;
         // A little more than the screen is made fine, so that moving the view does not show coarse edges.
         double margin = OVERSCAN / Math.abs(projection.m00());
         Selection s = new Selection(eye.x, eye.z, above, reach(),
                 k -> zoom <= 1 ? detail : nearView(frustum, k, eye, margin) ? sharp : aside, tiles::has);
         long size = tiles.averageBytes() * (s.draw.size() + s.keep.size() + s.want.size());
-        SHARPNESS.fit(detail, zoom, size, (long) LodConfig.MEMORY.get() << 20);
+        SHARPNESS.fit(detail, zoom, size, limit);
+        long now = System.nanoTime();
+        // (Through a zoom the sharpness of the view has its own rule.)
+        if (auto && zoom <= 1) {
+            Integer cap = mc.options.framerateLimit().get();
+            QUALITY.update((now - frameNanos) / 1e9, mc.getFps(), cap, size, limit);
+        }
+        frameNanos = now;
 
         // What is in view is prepared first; the rest after it.
         for (int i = 0; i < s.want.size(); i++) {
@@ -256,7 +272,19 @@ public final class LodClient {
         RenderSystem.enableCull();
         // The chunks of the game come over all of it, whatever their depth.
         RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
-        tiles.trim((long) LodConfig.MEMORY.get() << 20, frame);
+        tiles.trim(limit, frame);
+    }
+
+    /** The memory of the video card in MB, where the driver tells it; else 0. */
+    private static long videoMemory() {
+        var has = GL.getCapabilities();
+        if (has.GL_NVX_gpu_memory_info) return GL11.glGetInteger(0x9047) / 1024; // (dedicated, in KB)
+        if (has.GL_ATI_meminfo) {
+            int[] free = new int[4];
+            GL11.glGetIntegerv(0x87FB, free); // (free for buffers, in KB)
+            return free[0] / 1024;
+        }
+        return 0;
     }
 
     /** How many times the view is magnified against the field of view set in the options; 1 when it is not. */
@@ -323,5 +351,9 @@ public final class LodClient {
         }
         event.getLeft().add("Tellus LOD: " + (LodConfig.ENABLED.get() ? "drawn " + drawn + ", waiting " + wanted + ", zoom " + String.format("%.1f", lastZoom) : "off (K)"));
         event.getLeft().add("Tellus LOD: " + store.stats());
+        boolean auto = LodConfig.AUTO.get();
+        event.getLeft().add(String.format("Tellus LOD: %s, sharpness %.2f, video memory up to %d MB",
+                auto ? "auto" : "by hand", auto ? QUALITY.detail() : LodConfig.DETAIL.get(),
+                auto ? autoBudget : LodConfig.MEMORY.get()));
     }
 }

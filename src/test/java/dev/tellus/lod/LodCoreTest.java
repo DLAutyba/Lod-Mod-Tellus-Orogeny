@@ -1,5 +1,6 @@
 package dev.tellus.lod;
 
+import dev.tellus.lod.core.AutoQuality;
 import dev.tellus.lod.core.TerrainSource;
 import dev.tellus.lod.core.ZoomSharpness;
 import dev.tellus.engine.EngineSettings;
@@ -43,6 +44,27 @@ class LodCoreTest {
             double x = px + Math.cos(a) * d, z = pz + Math.sin(a) * d;
             assertEquals(1, over(s, x, z), "at " + x + " " + z);
         }
+    }
+
+    @Test
+    void qualitySetsItself() {
+        AutoQuality q = new AutoQuality();
+        long limit = 1000;
+        // Fast and with room: up to the finest, one step a pause.
+        for (int i = 0; i < 200; i++) q.update(0.5, 120, 260, 100, limit);
+        assertEquals(AutoQuality.MOST, q.detail());
+        // Slow: down to the coarsest.
+        for (int i = 0; i < 200; i++) q.update(0.5, 12, 260, 100, limit);
+        assertEquals(AutoQuality.LEAST, q.detail());
+        // A game limited to 30 frames is not slow at 30.
+        for (int i = 0; i < 200; i++) q.update(0.5, 30, 30, 100, limit);
+        assertEquals(AutoQuality.MOST, q.detail());
+        // No room: it does not grow into it.
+        AutoQuality full = new AutoQuality();
+        for (int i = 0; i < 200; i++) full.update(0.5, 120, 260, 700, limit);
+        assertEquals(AutoQuality.START, full.detail());
+        assertEquals(1365, AutoQuality.budget(8192, 2048));
+        assertEquals(512, AutoQuality.budget(0, 2048));
     }
 
     @Test

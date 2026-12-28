@@ -54,7 +54,11 @@ final class TileStore implements AutoCloseable {
     /** A square to make: as a draft when there is none yet, in full when there is a draft. */
     private record Job(TileKey key, boolean draft) {}
 
-    private static final int UPLOADS_PER_FRAME = 8;
+    private static final int UPLOADS_PER_FRAME = 16;
+    /** No more is begun in a frame after this: a long frame is felt, a square a frame later is not. */
+    private static final long UPLOAD_NANOS = 3_000_000;
+    /** Made squares that may wait for the video card; past this the threads rest, or they fill the memory. */
+    private static final int MOST_WAITING = 64;
     private static final int BYTES_PER_VERTEX = 16;
 
     private final ArrayDeque<Job> queue = new ArrayDeque<>();
@@ -113,7 +117,8 @@ final class TileStore implements AutoCloseable {
     private Job take() throws InterruptedException {
         synchronized (queue) {
             while (!closed) {
-                Job job = queue.poll();
+                // (Woken by the next request, which the render thread makes every frame.)
+                Job job = built.size() < MOST_WAITING ? queue.poll() : null;
                 if (job == null) queue.wait();
                 else if (!failed.contains(job.key()) && working.add(job.key())) return job;
             }
@@ -163,7 +168,8 @@ final class TileStore implements AutoCloseable {
     }
 
     void upload(long frame) {
-        for (int i = 0; i < UPLOADS_PER_FRAME; i++) {
+        long start = System.nanoTime();
+        for (int i = 0; i < UPLOADS_PER_FRAME && System.nanoTime() - start < UPLOAD_NANOS; i++) {
             Built b = built.poll();
             if (b == null) break;
             TileMesh m = b.mesh();
