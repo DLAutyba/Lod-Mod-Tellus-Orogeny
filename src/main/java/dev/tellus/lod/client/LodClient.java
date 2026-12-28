@@ -134,7 +134,7 @@ public final class LodClient {
                 if (source != null) {
                     int threads = LodConfig.THREADS.get();
                     store = new TileStore(source, LodConfig.DISK_CACHE.get() ? cache(server) : null,
-                            threads > 0 ? threads : Math.max(1, Runtime.getRuntime().availableProcessors() / 2));
+                            threads > 0 ? threads : threads(Runtime.getRuntime().availableProcessors()));
                 }
             }
         }
@@ -273,6 +273,11 @@ public final class LodClient {
         // The chunks of the game come over all of it, whatever their depth.
         RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
         tiles.trim(limit, frame);
+    }
+
+    /** Half of the processor; a large one can spare all but four, for the game itself and its chunks. */
+    private static int threads(int processors) {
+        return processors >= 12 ? Math.min(16, processors - 4) : Math.max(1, processors / 2);
     }
 
     /** The memory of the video card in MB, where the driver tells it; else 0. */

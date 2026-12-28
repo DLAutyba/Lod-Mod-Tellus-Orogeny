@@ -10,6 +10,9 @@ import java.util.function.ToDoubleFunction;
  * not wait for anything. A square that is not ready is stood in for by its parent or its children, so no hole opens.
  */
 public final class Selection {
+    /** Squares of this size and larger are made coarser where they are seen along the ground. */
+    private static final int FAR_SIZE = 16384;
+    private static final double FAR_PART = 0.65;
     /** A square to prepare; the lower the urgency value, the sooner. */
     public record Want(TileKey key, double urgency) {}
 
@@ -47,7 +50,11 @@ public final class Selection {
         if (flat > reach) return true;
         double distance = Math.hypot(flat, above);
         boolean has = ready.test(key);
-        if (key.level() > 0 && distance < detail.applyAsDouble(key) * key.size()) {
+        double sharp = detail.applyAsDouble(key);
+        // Far off along the ground the land is a few rows of pixels deep and pale with air, while its squares cost
+        // the most by far: they are split less. (Not through a zoom, nor seen from high above.)
+        if (sharp <= AutoQuality.MOST && key.size() >= FAR_SIZE && flat > 4 * above) sharp *= FAR_PART;
+        if (key.level() > 0 && distance < sharp * key.size()) {
             int mark = draw.size();
             boolean all = true;
             for (int i = 0; i < 4; i++) all &= cover(key.child(i));
