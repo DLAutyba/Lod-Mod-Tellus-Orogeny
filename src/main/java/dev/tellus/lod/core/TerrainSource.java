@@ -11,6 +11,9 @@ public interface TerrainSource {
     /** A reader for one thread. {@code cell} is the spacing of the points asked for: wider spacing may be cheaper and rougher. */
     interface Reader {
         void read(int x, int z, int cell, Point out);
+
+        /** Called when a square is finished: what was remembered for it alone can be let go. */
+        default void done() {}
     }
 
     Reader reader();

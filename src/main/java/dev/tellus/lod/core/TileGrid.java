@@ -6,41 +6,43 @@ package dev.tellus.lod.core;
  */
 public record TileGrid(float[] y, int[] rgb) {
     public static final int WIDTH = TileKey.QUADS + 3;
-    /** From this level on only every second point is asked for: kilometres apart, and seconds per square. */
-    static final int SPARSE_LEVEL = 8;
+    /**
+     * Over kilometres between points only every second, and farther still every fourth, is asked for: each costs
+     * seconds per square there, and continents smaller than the spacing are noise however many are read.
+     */
+    static int step(int level) {
+        return level >= 10 ? 4 : level >= 8 ? 2 : 1;
+    }
 
     public static TileGrid sample(TileKey key, TerrainSource.Reader source) {
-        int w = WIDTH, cell = key.cell();
+        int w = WIDTH, cell = key.cell(), step = step(key.level());
         float[] y = new float[w * w];
         int[] rgb = new int[w * w];
         TerrainSource.Point p = new TerrainSource.Point();
-        boolean sparse = key.level() >= SPARSE_LEVEL;
-        // Index i stands at (i - 1) cells from the corner. Sparse: the odd indices are read, -1 and w among them.
-        int from = sparse ? -1 : 0, to = sparse ? w : w - 1, step = sparse ? 2 : 1;
+        // Index i stands at (i - 1) cells from the corner. The read points are a lattice from "from" that reaches past both ends.
+        int from = -step, to = Math.floorDiv(w - 2 + step - 1, step) * step;
         int n = (to - from) / step + 1;
         float[] ry = new float[n * n];
         int[] rc = new int[n * n];
         for (int b = 0; b < n; b++) {
             for (int a = 0; a < n; a++) {
-                source.read(key.minX() + (from + a * step - 1) * cell, key.minZ() + (from + b * step - 1) * cell, cell, p);
+                source.read(key.minX() + (from + a * step) * cell, key.minZ() + (from + b * step) * cell, cell, p);
                 ry[b * n + a] = p.y;
                 rc[b * n + a] = p.rgb;
             }
         }
+        source.done();
         for (int j = 0; j < w; j++) {
             for (int i = 0; i < w; i++) {
-                if (!sparse) {
-                    y[j * w + i] = ry[j * n + i];
-                    rgb[j * w + i] = rc[j * n + i];
-                    continue;
-                }
-                // Between read points: the mean of the two (or four) around.
-                int a0 = (i - from) / 2, a1 = (i - from + 1) / 2, b0 = (j - from) / 2, b1 = (j - from + 1) / 2;
-                int k0 = b0 * n + a0, k1 = b0 * n + a1, k2 = b1 * n + a0, k3 = b1 * n + a1;
-                y[j * w + i] = (ry[k0] + ry[k1] + ry[k2] + ry[k3]) / 4;
+                // Between read points: by the nearness to the four around.
+                int u = i - 1 - from, v = j - 1 - from, a = u / step, b = v / step;
+                double du = (u % step) / (double) step, dv = (v % step) / (double) step;
+                int k0 = b * n + a, k1 = du > 0 ? k0 + 1 : k0, k2 = dv > 0 ? k0 + n : k0, k3 = dv > 0 ? k1 + n : k1;
+                double w0 = (1 - du) * (1 - dv), w1 = du * (1 - dv), w2 = (1 - du) * dv, w3 = du * dv;
+                y[j * w + i] = (float) (ry[k0] * w0 + ry[k1] * w1 + ry[k2] * w2 + ry[k3] * w3);
                 int out = 0;
                 for (int s = 16; s >= 0; s -= 8) {
-                    out |= ((rc[k0] >> s & 255) + (rc[k1] >> s & 255) + (rc[k2] >> s & 255) + (rc[k3] >> s & 255)) / 4 << s;
+                    out |= (int) ((rc[k0] >> s & 255) * w0 + (rc[k1] >> s & 255) * w1 + (rc[k2] >> s & 255) * w2 + (rc[k3] >> s & 255) * w3) << s;
                 }
                 rgb[j * w + i] = out;
             }

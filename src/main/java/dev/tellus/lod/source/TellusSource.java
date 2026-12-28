@@ -4,9 +4,13 @@ import dev.tellus.engine.Biomes;
 import dev.tellus.engine.EngineSettings;
 import dev.tellus.engine.TerrainEngine;
 import dev.tellus.engine.tools.MapColors;
+import dev.tellus.lod.TellusLod;
 import dev.tellus.lod.core.TerrainSource;
+import dev.tellus.world.EngineSeed;
 import dev.tellus.world.TellusChunkGenerator;
 import net.minecraft.server.level.ServerLevel;
+
+import java.util.function.Supplier;
 
 /**
  * Reads the Tellus Orogeny terrain engine. The only class that names classes of the main mod, so that without it
@@ -23,16 +27,34 @@ public final class TellusSource implements TerrainSource {
     /** Up to this spacing single crowns are shown. */
     static final int CROWN_CELL = 8;
 
+    /**
+     * From this spacing on each thread asks an engine of its own: on the shared one they stand in line for each
+     * other where every point is in a new country.
+     */
+    static final int OWN_CELL = 2048;
+
     private final TerrainEngine engine;
+    /** Makes an engine of the same world; null when there is only the shared one. */
+    private final Supplier<TerrainEngine> another;
 
     public TellusSource(TerrainEngine engine) {
+        this(engine, null);
+    }
+
+    public TellusSource(TerrainEngine engine, Supplier<TerrainEngine> another) {
         this.engine = engine;
+        this.another = another;
     }
 
     /** The source for a world, or null when another generator makes it. */
     public static TerrainSource of(ServerLevel level) {
         if (!(level.getChunkSource().getGenerator() instanceof TellusChunkGenerator generator)) return null;
-        return new TellusSource(generator.engine(level.getChunkSource().randomState()));
+        TerrainEngine shared = generator.engine(level.getChunkSource().randomState());
+        long seed = EngineSeed.of(level.getSeed());
+        // Only if it really is the same world: the seed is worked out here a second time.
+        boolean same = same(shared, new TerrainEngine(seed, generator.settings()));
+        TellusLod.LOGGER.info("Far threads have engines of their own: {}", same);
+        return new TellusSource(shared, same ? () -> new TerrainEngine(seed, generator.settings()) : null);
     }
 
     /** Everything about a world of Tellus that decides what its land is. */
@@ -48,31 +70,64 @@ public final class TellusSource implements TerrainSource {
         return level.getSeed() + "|" + generator.settings() + "|" + algorithm;
     }
 
+    private static boolean same(TerrainEngine a, TerrainEngine b) {
+        TerrainEngine.Column c = new TerrainEngine.Column(), d = new TerrainEngine.Column();
+        for (int x = -90_000; x <= 90_000; x += 60_000) {
+            a.sampleMap(x, x / 3, c);
+            b.sampleMap(x, x / 3, d);
+            if (c.height != d.height) return false;
+        }
+        return true;
+    }
+
     @Override
     public Reader reader() {
-        TerrainEngine.Column c = new TerrainEngine.Column();
-        return (x, z, cell, out) -> {
-            if (cell <= FULL_CELL) engine.sample(x, z, c);
-            else if (cell <= RIVER_CELL) engine.sampleFar(x, z, c);
-            else engine.sampleMap(x, z, c);
-            int ground = (int) Math.floor(c.height);
-            if (c.waterTop > ground) {
-                out.y = c.waterTop + 1;
-                // Deeper water is darker.
-                double deep = Math.min(1, (c.waterTop - ground) / 60.0);
-                out.rgb = mix(0x3F76C4, 0x1C3C78, deep);
-            } else {
-                out.y = ground + 1;
-                if (cell > BIOME_CELL) {
-                    // Over kilometres between points the biomes cannot be told apart, and they cost most of the time.
-                    out.rgb = MapColors.height(ground);
-                    return;
+        return new Reader() {
+            private final TerrainEngine.Column c = new TerrainEngine.Column();
+            private final TerrainEngine.Column farColumn = new TerrainEngine.Column();
+            private TerrainEngine own;
+            private boolean used;
+
+            @Override
+            public void read(int x, int z, int cell, Point out) {
+                if (cell >= OWN_CELL && another != null) {
+                    if (own == null) own = another.get();
+                    used = true;
+                    TellusSource.this.read(own, farColumn, x, z, cell, out);
+                } else {
+                    TellusSource.this.read(engine, c, x, z, cell, out);
                 }
-                int biome = engine.biome(x, z, c);
-                if (ground < EngineSettings.SEA_LEVEL - 1) out.rgb = 0x8E8E8A;
-                else land(x, z, cell, biome, out);
+            }
+
+            @Override
+            public void done() {
+                if (used) own.release();
+                used = false;
             }
         };
+    }
+
+    private void read(TerrainEngine engine, TerrainEngine.Column c, int x, int z, int cell, Point out) {
+        if (cell <= FULL_CELL) engine.sample(x, z, c);
+        else if (cell <= RIVER_CELL) engine.sampleFar(x, z, c);
+        else engine.sampleMap(x, z, c);
+        int ground = (int) Math.floor(c.height);
+        if (c.waterTop > ground) {
+            out.y = c.waterTop + 1;
+            // Deeper water is darker.
+            double deep = Math.min(1, (c.waterTop - ground) / 60.0);
+            out.rgb = mix(0x3F76C4, 0x1C3C78, deep);
+        } else {
+            out.y = ground + 1;
+            if (cell > BIOME_CELL) {
+                // Over kilometres between points the biomes cannot be told apart, and they cost most of the time.
+                out.rgb = MapColors.height(ground);
+                return;
+            }
+            int biome = engine.biome(x, z, c);
+            if (ground < EngineSettings.SEA_LEVEL - 1) out.rgb = 0x8E8E8A;
+            else land(x, z, cell, biome, out);
+        }
     }
 
     /**

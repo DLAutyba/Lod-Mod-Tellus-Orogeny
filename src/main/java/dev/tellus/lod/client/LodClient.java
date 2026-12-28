@@ -52,7 +52,8 @@ public final class LodClient {
      * sharpness of the settings asks beyond it is prepared after.
      */
     private static final double FIRST_DETAIL = 1.5;
-    private static final double MOST_ZOOM = 8;
+    private static final double MOST_DETAIL = 48;
+    private static final double MOST_ZOOM = 32;
     private static final KeyMapping TOGGLE = new KeyMapping("key.tellus_lod.toggle",
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K, "key.categories.tellus_lod");
 
@@ -171,7 +172,8 @@ public final class LodClient {
         lastZoom = zoom;
         double detail = LodConfig.DETAIL.get(), above = Math.max(0, eye.y - 200);
         Selection s = new Selection(eye.x, eye.z, above, reach(),
-                k -> zoom > 1 && inView(frustum, k) ? detail * zoom : detail, tiles::has);
+                // (Capped: through a very strong zoom the squares in view would be too many.)
+                k -> zoom > 1 && inView(frustum, k) ? Math.min(detail * zoom, MOST_DETAIL) : detail, tiles::has);
 
         // What is in view is prepared first; the rest after it.
         for (int i = 0; i < s.want.size(); i++) {
@@ -211,9 +213,12 @@ public final class LodClient {
         RenderSystem.disableBlend();
         RenderSystem.disableCull();
         drawn = 0;
+        // Under water, in lava or snow one sees a few blocks: the far land would show through them. It is still prepared.
+        boolean submerged = event.getCamera().getFluidInCamera() != FogType.NONE;
         for (TileKey k : s.draw) {
             TileStore.Tile t = tiles.get(k);
             t.used = frame;
+            if (submerged) continue;
             if (!frustum.isVisible(new AABB(k.minX(), t.minY, k.minZ(), k.minX() + k.size(), t.maxY, k.minZ() + k.size()))) continue;
             shader.safeGetUniform("TileOffset").set((float) (k.minX() - eye.x), (float) -eye.y, (float) (k.minZ() - eye.z));
             t.buffer.bind();
