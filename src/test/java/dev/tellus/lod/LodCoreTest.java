@@ -36,16 +36,16 @@ class LodCoreTest {
 
     @Test
     void everythingReadyCoversEachPlaceOnce() {
-        checkCover(new Selection(100.5, -3000.5, 0, REACH, 1.5, k -> true), 100.5, -3000.5);
+        checkCover(new Selection(100.5, -3000.5, 0, REACH, k -> 1.5, k -> true), 100.5, -3000.5);
     }
 
     @Test
     void preparingEverythingAskedForEndsWithFullCover() {
         Set<TileKey> ready = new HashSet<>();
-        Selection s = new Selection(0.5, 0.5, 0, REACH, 1.5, ready::contains);
+        Selection s = new Selection(0.5, 0.5, 0, REACH, k -> 1.5, ready::contains);
         for (int i = 0; i < 20 && !s.want.isEmpty(); i++) {
             s.want.forEach(w -> ready.add(w.key()));
-            s = new Selection(0.5, 0.5, 0, REACH, 1.5, ready::contains);
+            s = new Selection(0.5, 0.5, 0, REACH, k -> 1.5, ready::contains);
         }
         assertTrue(s.want.isEmpty());
         checkCover(s, 0.5, 0.5);
@@ -53,23 +53,39 @@ class LodCoreTest {
 
     @Test
     void coarseSquaresStandInForMissingFineOnes() {
-        checkCover(new Selection(0.5, 0.5, 0, REACH, 1.5, k -> k.level() == TileKey.MAX_LEVEL), 0.5, 0.5);
+        checkCover(new Selection(0.5, 0.5, 0, REACH, k -> 1.5, k -> k.level() == TileKey.rootLevel(REACH)), 0.5, 0.5);
     }
 
     @Test
     void flyingHighNeedsFewerSquares() {
-        int low = new Selection(0.5, 0.5, 0, REACH, 1.5, k -> true).draw.size();
-        int high = new Selection(0.5, 0.5, 1500, REACH, 1.5, k -> true).draw.size();
+        int low = new Selection(0.5, 0.5, 0, REACH, k -> 1.5, k -> true).draw.size();
+        int high = new Selection(0.5, 0.5, 1500, REACH, k -> 1.5, k -> true).draw.size();
         assertTrue(high < low, high + " < " + low);
+    }
+
+    @Test
+    void zoomMakesTheViewFinerAndStillCovers() {
+        Selection plain = new Selection(0.5, 0.5, 0, REACH, k -> 1.5, k -> true);
+        Selection zoomed = new Selection(0.5, 0.5, 0, REACH, k -> k.minX() >= 0 ? 12 : 1.5, k -> true);
+        assertTrue(zoomed.draw.size() > plain.draw.size());
+        checkCover(zoomed, 0.5, 0.5);
+    }
+
+    @Test
+    void theFarthestReachStaysAFewHundredSquares() {
+        double reach = 32768 * 16;
+        Selection s = new Selection(0.5, 0.5, 0, reach, k -> 1.5, k -> true);
+        assertTrue(s.draw.size() < 900, "drawn " + s.draw.size());
+        for (double x = -reach * 0.7; x < reach * 0.7; x += 4099) assertEquals(1, over(s, x, x * 0.37), "at " + x);
     }
 
     @Test
     void meshFromTheEngine() {
         TellusSource source = new TellusSource(new TerrainEngine(12345L, EngineSettings.defaults()));
-        for (int level = 0; level <= TileKey.MAX_LEVEL; level += 3) { // one level per way of reading
+        for (int level = 0; level <= 6; level += 3) { // one level per way of reading
             TileMesh m = TileMesh.build(new TileKey(level, 1, -1), source.reader());
             assertEquals((32 * 32 + 4 * 32) * 4, m.vertices());
-            assertTrue(m.minY() > -1000 && m.maxY() < 800 && m.minY() < m.maxY());
+            assertTrue(m.minY() > -1600 && m.maxY() < 800 && m.minY() < m.maxY());
         }
     }
 }

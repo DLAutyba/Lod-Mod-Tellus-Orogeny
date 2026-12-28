@@ -27,8 +27,8 @@ public record TileMesh(float[] pos, int[] rgb, float minY, float maxY) {
         for (int j = 0; j <= n; j++) {
             for (int i = 0; i <= n; i++) {
                 int at = (j + 1) * w + i + 1;
-                double lean = ((y[at + 1] - y[at - 1]) + (y[at + w] - y[at - w])) / (2.0 * cell);
-                shaded[j * (n + 1) + i] = shade(base[at], 1 - 0.45 * Math.tanh(lean * 1.2));
+                double east = (y[at + 1] - y[at - 1]) / (2.0 * cell), south = (y[at + w] - y[at - w]) / (2.0 * cell);
+                shaded[j * (n + 1) + i] = shade(rock(base[at], Math.hypot(east, south), cell), light(east, south));
                 min = Math.min(min, y[at]);
                 max = Math.max(max, y[at]);
             }
@@ -41,7 +41,7 @@ public record TileMesh(float[] pos, int[] rgb, float minY, float maxY) {
                 }
             }
         }
-        float depth = Math.max(16, cell * 3);
+        float depth = Math.min(1100, Math.max(16, cell * 3)); // (no land is higher than that over its neighbour)
         for (int i = 0; i < n; i++) {
             for (int[] e : new int[][] {{i, 0, i + 1, 0}, {i, n, i + 1, n}, {0, i, 0, i + 1}, {n, i, n, i + 1}}) {
                 float y0 = y[(e[1] + 1) * w + e[0] + 1], y1 = y[(e[3] + 1) * w + e[2] + 1];
@@ -53,6 +53,23 @@ public record TileMesh(float[] pos, int[] rgb, float minY, float maxY) {
             }
         }
         return new TileMesh(b.pos, b.rgb, min - depth, max);
+    }
+
+    /** Walls are bare rock. (Far off the slopes are evened out, so less of a slope counts there; crowns are no wall.) */
+    private static int rock(int rgb, double slope, int cell) {
+        double from = cell <= 8 ? 1.3 : cell <= 32 ? 0.8 : 0.5;
+        double t = Math.max(0, Math.min(1, (slope - from) / 0.5));
+        int out = 0;
+        for (int shift = 16; shift >= 0; shift -= 8) {
+            out |= (int) ((rgb >> shift & 255) * (1 - t) + (0x7C7A74 >> shift & 255) * t) << shift;
+        }
+        return out;
+    }
+
+    /** Light from the north-west, fairly high; 1 on level ground. */
+    private static double light(double east, double south) {
+        double facing = (0.55 * east + 0.73 + 0.4 * south) / Math.sqrt(east * east + 1 + south * south);
+        return 0.45 + 0.55 * Math.max(0, facing) / 0.73;
     }
 
     private static int shade(int rgb, double k) {

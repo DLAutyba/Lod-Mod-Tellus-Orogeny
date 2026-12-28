@@ -47,6 +47,7 @@ import java.io.UncheckedIOException;
 public final class LodClient {
     /** A square is split while nearer than this many of its own sizes. */
     private static final double DETAIL = 1.5;
+    private static final double MOST_ZOOM = 8;
     private static final KeyMapping TOGGLE = new KeyMapping("key.tellus_lod.toggle",
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K, "key.categories.tellus_lod");
 
@@ -55,6 +56,7 @@ public final class LodClient {
     private static Level storeLevel;
     private static long frame;
     private static int drawn, wanted;
+    private static double lastZoom = 1;
 
     private LodClient() {}
 
@@ -127,8 +129,6 @@ public final class LodClient {
         frame++;
         Minecraft mc = Minecraft.getInstance();
         Vec3 eye = event.getCamera().getPosition();
-        Selection s = new Selection(eye.x, eye.z, eye.y - 200, reach(), DETAIL, tiles::has);
-
         // The game's projection with its own far end: depth alone changes, so view bobbing and zoom stay.
         float near = 4, far = (float) (reach() * 2 + 4096);
         float a = -(far + near) / (far - near), b = -2 * far * near / (far - near);
@@ -142,11 +142,17 @@ public final class LodClient {
         Frustum frustum = new Frustum(event.getModelViewMatrix(), projection);
         frustum.prepare(eye.x, eye.y, eye.z);
 
+        // Through a zoom (a mod or the spyglass) far things look near: what is in view is made finer by as much.
+        double zoom = zoom(event.getProjectionMatrix().m11());
+        lastZoom = zoom;
+        Selection s = new Selection(eye.x, eye.z, eye.y - 200, reach(),
+                k -> zoom > 1 && inView(frustum, k) ? DETAIL * zoom : DETAIL, tiles::has);
+
         // What is in view is prepared first; the rest after it.
         for (int i = 0; i < s.want.size(); i++) {
             Selection.Want w = s.want.get(i);
             TileKey k = w.key();
-            if (!frustum.isVisible(new AABB(k.minX(), -144, k.minZ(), k.minX() + k.size(), 704, k.minZ() + k.size()))) {
+            if (!inView(frustum, k)) {
                 s.want.set(i, new Selection.Want(k, w.urgency() * 3 + 0.5));
             }
         }
@@ -181,6 +187,18 @@ public final class LodClient {
         tiles.trim((long) LodConfig.MEMORY.get() << 20, frame);
     }
 
+    /** How many times the view is magnified against the field of view set in the options; 1 when it is not. */
+    private static double zoom(float projectionScale) {
+        double usual = 1 / Math.tan(Math.toRadians(Minecraft.getInstance().options.fov().get()) / 2);
+        double zoom = projectionScale / usual;
+        // (Small changes, as of running, are none. Past the limit the finest squares are reached anyway.)
+        return zoom < 1.3 ? 1 : Math.min(zoom, MOST_ZOOM);
+    }
+
+    private static boolean inView(Frustum frustum, TileKey k) {
+        return frustum.isVisible(new AABB(k.minX(), -512, k.minZ(), k.minX() + k.size(), 2032, k.minZ() + k.size()));
+    }
+
     /** The game hides its last chunks in fog; with land behind them that fog would be a wall in front of it. */
     private static void fog(ViewportEvent.RenderFog event) {
         if (store == null || !LodConfig.ENABLED.get() || event.getType() != FogType.NONE || event.getMode() != FogRenderer.FogMode.FOG_TERRAIN) return;
@@ -196,7 +214,7 @@ public final class LodClient {
             event.getLeft().add("Tellus LOD: no Tellus Orogeny world of this computer");
             return;
         }
-        event.getLeft().add("Tellus LOD: " + (LodConfig.ENABLED.get() ? "drawn " + drawn + ", waiting " + wanted : "off (K)"));
+        event.getLeft().add("Tellus LOD: " + (LodConfig.ENABLED.get() ? "drawn " + drawn + ", waiting " + wanted + ", zoom " + String.format("%.1f", lastZoom) : "off (K)"));
         event.getLeft().add("Tellus LOD: " + store.stats());
     }
 }

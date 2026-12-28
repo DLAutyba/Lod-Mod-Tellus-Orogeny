@@ -3,6 +3,7 @@ package dev.tellus.lod.core;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
+import java.util.function.ToDoubleFunction;
 
 /**
  * Picks which squares to draw and which to prepare. All around the camera, whatever it looks at: turning the head must
@@ -15,25 +16,27 @@ public final class Selection {
     public final List<TileKey> draw = new ArrayList<>();
     public final List<Want> want = new ArrayList<>();
 
-    private final double px, pz, above, reach, detail;
+    private final double px, pz, above, reach;
+    private final ToDoubleFunction<TileKey> detail;
     private final Predicate<TileKey> ready;
 
     /**
      * @param above  height of the camera over the usual ground: the higher, the less detail is needed below
      * @param reach  how far the far terrain goes, in blocks
-     * @param detail a square is split while nearer than this many of its own sizes
+     * @param detail a square is split while nearer than this many of its own sizes; asked for each, so that what is
+     *               looked at through a zoom can be finer
      */
-    public Selection(double px, double pz, double above, double reach, double detail, Predicate<TileKey> ready) {
+    public Selection(double px, double pz, double above, double reach, ToDoubleFunction<TileKey> detail, Predicate<TileKey> ready) {
         this.px = px;
         this.pz = pz;
         this.above = Math.max(0, above);
         this.reach = reach;
         this.detail = detail;
         this.ready = ready;
-        int size = TileKey.QUADS * TileKey.FINEST_CELL << TileKey.MAX_LEVEL;
+        int root = TileKey.rootLevel(reach), size = TileKey.QUADS * TileKey.FINEST_CELL << root;
         for (int x = Math.floorDiv((int) Math.floor(px - reach), size); x <= Math.floorDiv((int) Math.floor(px + reach), size); x++)
             for (int z = Math.floorDiv((int) Math.floor(pz - reach), size); z <= Math.floorDiv((int) Math.floor(pz + reach), size); z++)
-                cover(new TileKey(TileKey.MAX_LEVEL, x, z));
+                cover(new TileKey(root, x, z));
     }
 
     /** True when the whole of the square (as far as it is within reach) is in {@link #draw}. */
@@ -42,7 +45,7 @@ public final class Selection {
         if (flat > reach) return true;
         double distance = Math.hypot(flat, above);
         boolean has = ready.test(key);
-        if (key.level() > 0 && distance < detail * key.size()) {
+        if (key.level() > 0 && distance < detail.applyAsDouble(key) * key.size()) {
             int mark = draw.size();
             boolean all = true;
             for (int i = 0; i < 4; i++) all &= cover(key.child(i));
@@ -65,6 +68,7 @@ public final class Selection {
     }
 
     private void wanted(TileKey key, double distance) {
-        want.add(new Want(key, distance / key.size()));
+        // (The very coarse squares take seconds each: not before what is near.)
+        want.add(new Want(key, distance / key.size() + (key.level() >= 8 ? 1 : 0)));
     }
 }
