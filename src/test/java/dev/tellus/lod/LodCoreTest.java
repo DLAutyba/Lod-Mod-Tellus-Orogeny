@@ -20,6 +20,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -120,6 +121,16 @@ class LodCoreTest {
         for (int j = 0; j < TileGrid.WIDTH; j++)
             for (int i = 0; i < TileGrid.WIDTH; i++) assertEquals((i - 1) + 2 * (j - 1), g.y()[j * TileGrid.WIDTH + i], 0.01);
         assertEquals(0x102030, g.rgb()[40]);
+    }
+
+    @Test
+    void theWorldsOwnSettingsShapeTheFarLand() {
+        TileKey key = new TileKey(6, 0, 0);
+        float[] usual = TileGrid.sample(key, new TellusSource(new TerrainEngine(12345L, EngineSettings.defaults())).reader()).y();
+        for (EngineSettings preset : new EngineSettings[] {EngineSettings.tall(), EngineSettings.highlands()}) {
+            float[] other = TileGrid.sample(key, new TellusSource(new TerrainEngine(12345L, preset)).reader()).y();
+            assertFalse(java.util.Arrays.equals(usual, other));
+        }
     }
 
     @Test
