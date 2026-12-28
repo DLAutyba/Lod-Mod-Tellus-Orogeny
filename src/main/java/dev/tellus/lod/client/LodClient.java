@@ -10,6 +10,7 @@ import dev.tellus.lod.core.Selection;
 import dev.tellus.lod.core.TerrainSource;
 import dev.tellus.lod.core.TileCache;
 import dev.tellus.lod.core.TileKey;
+import dev.tellus.lod.core.ZoomSharpness;
 import dev.tellus.lod.source.TellusSource;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -52,8 +53,12 @@ public final class LodClient {
      * sharpness of the settings asks beyond it is prepared after.
      */
     private static final double FIRST_DETAIL = 1.5;
-    private static final double MOST_DETAIL = 48;
-    private static final double MOST_ZOOM = 32;
+    private static final double MOST_ZOOM = 100;
+    /** Past this zoom, what is out of view is kept only as fine as the first picture: the memory is for what is seen. */
+    private static final double NARROW_ZOOM = 2;
+    /** How much is made fine beyond each side of the screen, as a part of half its width. */
+    private static final double OVERSCAN = 0.3;
+    private static final ZoomSharpness SHARPNESS = new ZoomSharpness();
     private static final KeyMapping TOGGLE = new KeyMapping("key.tellus_lod.toggle",
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K, "key.categories.tellus_lod");
 
@@ -171,9 +176,13 @@ public final class LodClient {
         double zoom = zoom(event.getProjectionMatrix().m11());
         lastZoom = zoom;
         double detail = LodConfig.DETAIL.get(), above = Math.max(0, eye.y - 200);
+        double sharp = SHARPNESS.detail(detail, zoom), aside = zoom > NARROW_ZOOM ? FIRST_DETAIL : detail;
+        // A little more than the screen is made fine, so that moving the view does not show coarse edges.
+        double margin = OVERSCAN / Math.abs(projection.m00());
         Selection s = new Selection(eye.x, eye.z, above, reach(),
-                // (Capped: through a very strong zoom the squares in view would be too many.)
-                k -> zoom > 1 && inView(frustum, k) ? Math.min(detail * zoom, MOST_DETAIL) : detail, tiles::has);
+                k -> zoom <= 1 ? detail : nearView(frustum, k, eye, margin) ? sharp : aside, tiles::has);
+        long size = tiles.averageBytes() * (s.draw.size() + s.keep.size() + s.want.size());
+        SHARPNESS.fit(detail, zoom, size, (long) LodConfig.MEMORY.get() << 20);
 
         // What is in view is prepared first; the rest after it.
         for (int i = 0; i < s.want.size(); i++) {
@@ -242,6 +251,13 @@ public final class LodClient {
 
     private static boolean inView(Frustum frustum, TileKey k) {
         return frustum.isVisible(new AABB(k.minX(), -512, k.minZ(), k.minX() + k.size(), 2032, k.minZ() + k.size()));
+    }
+
+    /** Like {@link #inView}, with room around the screen that grows with the distance. */
+    private static boolean nearView(Frustum frustum, TileKey k, Vec3 eye, double margin) {
+        double m = margin * Math.hypot(k.distance(eye.x, eye.z), Math.max(0, eye.y - 200));
+        return frustum.isVisible(new AABB(k.minX() - m, -512 - m, k.minZ() - m,
+                k.minX() + k.size() + m, 2032 + m, k.minZ() + k.size() + m));
     }
 
     /** Blocks per second, smoothed over about half a second. */

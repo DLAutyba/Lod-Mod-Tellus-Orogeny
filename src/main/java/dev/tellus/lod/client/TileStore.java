@@ -193,6 +193,11 @@ final class TileStore implements AutoCloseable {
         gone.forEach(tiles::remove);
     }
 
+    /** What a square takes on the video card, going by those there are. */
+    long averageBytes() {
+        return tiles.isEmpty() ? 180_000 : bytes / tiles.size();
+    }
+
     String stats() {
         double millis;
         synchronized (this) {

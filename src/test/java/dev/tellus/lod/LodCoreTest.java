@@ -1,5 +1,6 @@
 package dev.tellus.lod;
 
+import dev.tellus.lod.core.ZoomSharpness;
 import dev.tellus.engine.EngineSettings;
 import dev.tellus.engine.TerrainEngine;
 import dev.tellus.lod.core.Selection;
@@ -41,6 +42,18 @@ class LodCoreTest {
             double x = px + Math.cos(a) * d, z = pz + Math.sin(a) * d;
             assertEquals(1, over(s, x, z), "at " + x + " " + z);
         }
+    }
+
+    @Test
+    void zoomSharpnessStaysWithinMemory() {
+        ZoomSharpness z = new ZoomSharpness();
+        // With room it climbs to what the zoom asks, up to the most.
+        for (int i = 0; i < 400; i++) z.fit(2.5, 100, 0, 1000);
+        assertEquals(ZoomSharpness.MOST, z.detail(2.5, 100));
+        assertEquals(20, z.detail(2.5, 8));
+        // Over the memory it falls, never below the usual sharpness.
+        for (int i = 0; i < 400; i++) z.fit(2.5, 100, 2000, 1000);
+        assertEquals(2.5, z.detail(2.5, 100));
     }
 
     @Test
