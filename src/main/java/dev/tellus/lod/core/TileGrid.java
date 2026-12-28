@@ -15,7 +15,13 @@ public record TileGrid(float[] y, int[] rgb) {
     }
 
     public static TileGrid sample(TileKey key, TerrainSource.Reader source) {
-        int w = WIDTH, cell = key.cell(), step = step(key.level());
+        return sample(key, source, false);
+    }
+
+    /** A draft asks for half as many points each way, and reads them the quick way. */
+    public static TileGrid sample(TileKey key, TerrainSource.Reader source, boolean draft) {
+        int w = WIDTH, cell = key.cell(), step = step(key.level()) * (draft ? 2 : 1);
+        source.draft(draft);
         float[] y = new float[w * w];
         int[] rgb = new int[w * w];
         TerrainSource.Point p = new TerrainSource.Point();
@@ -44,7 +50,7 @@ public record TileGrid(float[] y, int[] rgb) {
                 for (int s = 16; s >= 0; s -= 8) {
                     out |= (int) ((rc[k0] >> s & 255) * w0 + (rc[k1] >> s & 255) * w1 + (rc[k2] >> s & 255) * w2 + (rc[k3] >> s & 255) * w3) << s;
                 }
-                rgb[j * w + i] = out;
+                rgb[j * w + i] = out | rc[k0] & TerrainSource.WATER;
             }
         }
         return new TileGrid(y, rgb);

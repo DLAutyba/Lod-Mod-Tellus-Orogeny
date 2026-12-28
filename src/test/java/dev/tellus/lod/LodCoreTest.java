@@ -1,5 +1,6 @@
 package dev.tellus.lod;
 
+import dev.tellus.lod.core.TerrainSource;
 import dev.tellus.lod.core.ZoomSharpness;
 import dev.tellus.engine.EngineSettings;
 import dev.tellus.engine.TerrainEngine;
@@ -155,11 +156,49 @@ class LodCoreTest {
     }
 
     @Test
+    void draftsAskForFewerPointsAndSayThatTheyAreDrafts() {
+        int[] read = new int[1];
+        boolean[] draft = new boolean[1];
+        TerrainSource.Reader r = new TerrainSource.Reader() {
+            @Override
+            public void read(int x, int z, int cell, TerrainSource.Point out) {
+                read[0]++;
+                out.y = x * 0.5f;
+            }
+
+            @Override
+            public void draft(boolean d) {
+                draft[0] = d;
+            }
+        };
+        for (int level : new int[] {0, 8, 10}) {
+            TileGrid full = TileGrid.sample(new TileKey(level, 0, 0), r);
+            int whole = read[0];
+            read[0] = 0;
+            TileGrid rough = TileGrid.sample(new TileKey(level, 0, 0), r, true);
+            assertTrue(draft[0] && read[0] < whole / 2);
+            read[0] = 0;
+            // An even slope comes out the same from half the points.
+            for (int i = 0; i < full.y().length; i++) assertEquals(full.y()[i], rough.y()[i], 1e-2);
+        }
+    }
+
+    @Test
+    void openWaterIsOneFaceOnTop() {
+        TerrainSource.Reader sea = (x, z, cell, out) -> {
+            out.y = 63;
+            out.rgb = TerrainSource.WATER | 0x3F76C4;
+        };
+        // One top and the four skirts of 32 faces each.
+        assertEquals((1 + 4 * 32) * 4, TileMesh.build(new TileKey(0, 0, 0), sea).vertices());
+    }
+
+    @Test
     void meshFromTheEngine() {
         TellusSource source = new TellusSource(new TerrainEngine(12345L, EngineSettings.defaults()));
         for (int level = 0; level <= 6; level += 3) { // one level per way of reading
             TileMesh m = TileMesh.build(new TileKey(level, 1, -1), source.reader());
-            assertTrue(m.vertices() >= (32 * 32 + 4 * 32) * 4 && m.vertices() <= (3 * 32 * 32 + 4 * 32) * 4 && m.vertices() % 4 == 0);
+            assertTrue(m.vertices() >= 4 * 32 * 4 && m.vertices() <= (3 * 32 * 32 + 4 * 32) * 4 && m.vertices() % 4 == 0);
             assertTrue(m.minY() > -1600 && m.maxY() < 800 && m.minY() < m.maxY());
         }
     }

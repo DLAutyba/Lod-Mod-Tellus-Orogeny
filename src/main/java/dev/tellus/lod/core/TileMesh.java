@@ -27,6 +27,8 @@ public record TileMesh(float[] pos, int[] rgb, float minY, float maxY) {
         float cliff = Math.max(9, cell * 1.1f);
         Builder b = new Builder();
         float min = Float.MAX_VALUE, max = -Float.MAX_VALUE;
+        float[] heights = new float[n * n];
+        int[] tops = new int[n * n];
         for (int j = 0; j < n; j++) {
             for (int i = 0; i < n; i++) {
                 int at = (j + 1) * w + i + 1;
@@ -35,8 +37,9 @@ public record TileMesh(float[] pos, int[] rgb, float minY, float maxY) {
                 max = Math.max(max, h);
                 double east = (y[at + 1] - y[at - 1]) / (2.0 * cell), south = (y[at + w] - y[at - w]) / (2.0 * cell);
                 // A little of the slope's light on the tops, and no two cells quite alike.
-                int top = shade(base[at], (1 + 0.6 * (light(east, south) - 1)) * grain(key.minX() + i * cell, key.minZ() + j * cell));
-                b.quad(x0, h, z0, x0, h, z1, x1, h, z1, x1, h, z0, top);
+                double grain = (base[at] & TerrainSource.WATER) != 0 ? 1 : grain(key.minX() + i * cell, key.minZ() + j * cell);
+                heights[j * n + i] = h;
+                tops[j * n + i] = shade(base[at], (1 + 0.6 * (light(east, south) - 1)) * grain);
                 // The sides to the east and to the south; those to the west and north belong to the cell over there.
                 float e = y[at + 1], so = y[at + w];
                 if (e != h) {
@@ -49,6 +52,7 @@ public record TileMesh(float[] pos, int[] rgb, float minY, float maxY) {
                 }
             }
         }
+        tops(b, heights, tops, cell);
         float far = n * cell;
         for (int i = 0; i < n; i++) {
             float a = i * cell, c = a + cell;
@@ -59,6 +63,31 @@ public record TileMesh(float[] pos, int[] rgb, float minY, float maxY) {
             b.skirt(far, a, far, c, east, depth, shade(base[(i + 1) * w + n], SIDE_X));
         }
         return new TileMesh(b.positions(), b.colours(), min - depth, max);
+    }
+
+    /** The tops, those alike and beside each other as one: open water is then a few faces instead of hundreds. */
+    private static void tops(Builder b, float[] y, int[] rgb, int cell) {
+        int n = TileKey.QUADS;
+        boolean[] done = new boolean[n * n];
+        for (int j = 0; j < n; j++) {
+            for (int i = 0; i < n; i++) {
+                int at = j * n + i;
+                if (done[at]) continue;
+                float h = y[at];
+                int colour = rgb[at], wide = 1, deep = 1;
+                while (i + wide < n && !done[at + wide] && y[at + wide] == h && rgb[at + wide] == colour) wide++;
+                grow:
+                for (; j + deep < n; deep++) {
+                    for (int k = 0; k < wide; k++) {
+                        int under = at + deep * n + k;
+                        if (done[under] || y[under] != h || rgb[under] != colour) break grow;
+                    }
+                }
+                for (int d = 0; d < deep; d++) java.util.Arrays.fill(done, at + d * n, at + d * n + wide, true);
+                float x0 = i * cell, x1 = (i + wide) * cell, z0 = j * cell, z1 = (j + deep) * cell;
+                b.quad(x0, h, z0, x0, h, z1, x1, h, z1, x1, h, z0, colour);
+            }
+        }
     }
 
     private static int side(int top, float height, float cliff, double light) {

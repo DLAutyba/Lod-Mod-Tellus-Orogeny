@@ -24,6 +24,8 @@ public final class TellusSource implements TerrainSource {
 
     /** Beyond this spacing the colour is by height alone. */
     static final int BIOME_CELL = 1024;
+    /** The same for a draft: there the biomes would take most of its time. */
+    static final int DRAFT_BIOME_CELL = 32;
     /** Up to this spacing single crowns are shown. */
     static final int CROWN_CELL = 8;
 
@@ -67,7 +69,8 @@ public final class TellusSource implements TerrainSource {
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
         }
-        return level.getSeed() + "|" + generator.settings() + "|" + algorithm;
+        // (The last part is changed when this mod reads the land differently, so that what is kept is made anew.)
+        return level.getSeed() + "|" + generator.settings() + "|" + algorithm + "|2";
     }
 
     private static boolean same(TerrainEngine a, TerrainEngine b) {
@@ -87,15 +90,21 @@ public final class TellusSource implements TerrainSource {
             private final TerrainEngine.Column farColumn = new TerrainEngine.Column();
             private TerrainEngine own;
             private boolean used;
+            private boolean draft;
+
+            @Override
+            public void draft(boolean draft) {
+                this.draft = draft;
+            }
 
             @Override
             public void read(int x, int z, int cell, Point out) {
                 if (cell >= OWN_CELL && another != null) {
                     if (own == null) own = another.get();
                     used = true;
-                    TellusSource.this.read(own, farColumn, x, z, cell, out);
+                    TellusSource.this.read(own, farColumn, x, z, cell, draft, out);
                 } else {
-                    TellusSource.this.read(engine, c, x, z, cell, out);
+                    TellusSource.this.read(engine, c, x, z, cell, draft, out);
                 }
             }
 
@@ -107,8 +116,9 @@ public final class TellusSource implements TerrainSource {
         };
     }
 
-    private void read(TerrainEngine engine, TerrainEngine.Column c, int x, int z, int cell, Point out) {
-        if (cell <= FULL_CELL) engine.sample(x, z, c);
+    private void read(TerrainEngine engine, TerrainEngine.Column c, int x, int z, int cell, boolean draft, Point out) {
+        if (draft) engine.sampleMap(x, z, c);
+        else if (cell <= FULL_CELL) engine.sample(x, z, c);
         else if (cell <= RIVER_CELL) engine.sampleFar(x, z, c);
         else engine.sampleMap(x, z, c);
         int ground = (int) Math.floor(c.height);
@@ -116,10 +126,11 @@ public final class TellusSource implements TerrainSource {
             out.y = c.waterTop + 1;
             // Deeper water is darker.
             double deep = Math.min(1, (c.waterTop - ground) / 60.0);
-            out.rgb = mix(0x3F76C4, 0x1C3C78, deep);
+            // (In steps, so that open water is even over wide stretches and takes little of the video card.)
+            out.rgb = WATER | mix(0x3F76C4, 0x1C3C78, Math.rint(deep * 12) / 12);
         } else {
             out.y = ground + 1;
-            if (cell > BIOME_CELL) {
+            if (cell > (draft ? DRAFT_BIOME_CELL : BIOME_CELL)) {
                 // Over kilometres between points the biomes cannot be told apart, and they cost most of the time.
                 out.rgb = MapColors.height(ground);
                 return;

@@ -37,8 +37,11 @@ final class TileStore implements AutoCloseable {
         final float minY, maxY;
         final long bytes;
         long used;
+        /** A quick first picture, to be made again in full. */
+        final boolean draft;
 
-        Tile(VertexBuffer buffer, float minY, float maxY, long bytes) {
+        Tile(VertexBuffer buffer, float minY, float maxY, long bytes, boolean draft) {
+            this.draft = draft;
             this.buffer = buffer;
             this.minY = minY;
             this.maxY = maxY;
@@ -46,17 +49,22 @@ final class TileStore implements AutoCloseable {
         }
     }
 
-    private record Built(TileKey key, TileMesh mesh) {}
+    private record Built(TileKey key, TileMesh mesh, boolean draft) {}
+
+    /** A square to make: as a draft when there is none yet, in full when there is a draft. */
+    private record Job(TileKey key, boolean draft) {}
 
     private static final int UPLOADS_PER_FRAME = 8;
     private static final int BYTES_PER_VERTEX = 16;
 
-    private final ArrayDeque<TileKey> queue = new ArrayDeque<>();
+    private final ArrayDeque<Job> queue = new ArrayDeque<>();
     private final Set<TileKey> failed = ConcurrentHashMap.newKeySet();
     private final int threads;
     private final ThreadLocal<TerrainSource.Reader> readers;
     private final Map<TileKey, Tile> tiles = new HashMap<>();
     private final Set<TileKey> working = ConcurrentHashMap.newKeySet();
+    /** On the video card since the last request: until the next one the queue may still ask for them. */
+    private final List<TileKey> arrived = new ArrayList<>();
     private final ConcurrentLinkedQueue<Built> built = new ConcurrentLinkedQueue<>();
     private final ByteBufferBuilder scratch = new ByteBufferBuilder(1 << 17);
     private volatile boolean closed;
@@ -95,17 +103,19 @@ final class TileStore implements AutoCloseable {
         want.sort(Comparator.comparingDouble(Selection.Want::urgency));
         synchronized (queue) {
             queue.clear();
-            for (Selection.Want w : want) queue.add(w.key());
+            for (Selection.Want w : want) queue.add(new Job(w.key(), !tiles.containsKey(w.key())));
+            arrived.forEach(working::remove);
+            arrived.clear();
             queue.notifyAll();
         }
     }
 
-    private TileKey take() throws InterruptedException {
+    private Job take() throws InterruptedException {
         synchronized (queue) {
             while (!closed) {
-                TileKey key = queue.poll();
-                if (key == null) queue.wait();
-                else if (!failed.contains(key) && working.add(key)) return key;
+                Job job = queue.poll();
+                if (job == null) queue.wait();
+                else if (!failed.contains(job.key()) && working.add(job.key())) return job;
             }
             return null;
         }
@@ -113,15 +123,20 @@ final class TileStore implements AutoCloseable {
 
     private void work() {
         try {
-            for (TileKey key; (key = take()) != null; ) {
+            for (Job job; (job = take()) != null; ) {
+                TileKey key = job.key();
                 try {
                     long start = System.nanoTime();
-                    TileMesh mesh = TileMesh.build(key, grid(key));
+                    TileGrid grid = cache == null ? null : cache.load(key);
+                    boolean draft = grid == null && job.draft();
+                    if (grid != null) read.incrementAndGet();
+                    else grid = sample(key, draft);
+                    TileMesh mesh = TileMesh.build(key, grid);
                     double millis = (System.nanoTime() - start) / 1e6;
                     synchronized (this) {
                         buildMillis = buildMillis == 0 ? millis : buildMillis * 0.95 + millis * 0.05;
                     }
-                    built.add(new Built(key, mesh));
+                    built.add(new Built(key, mesh, draft));
                 } catch (Throwable e) {
                     // (Not tried again: it would fail the same way every frame.)
                     failed.add(key);
@@ -134,14 +149,10 @@ final class TileStore implements AutoCloseable {
         }
     }
 
-    private TileGrid grid(TileKey key) {
-        TileGrid kept = cache == null ? null : cache.load(key);
-        if (kept != null) {
-            read.incrementAndGet();
-            return kept;
-        }
-        TileGrid grid = TileGrid.sample(key, readers.get());
-        if (cache != null) {
+    /** Works a square out; only the full one is kept on disk. */
+    private TileGrid sample(TileKey key, boolean draft) {
+        TileGrid grid = TileGrid.sample(key, readers.get(), draft);
+        if (cache != null && !draft) {
             try {
                 cache.save(key, grid);
             } catch (IOException e) {
@@ -166,10 +177,14 @@ final class TileStore implements AutoCloseable {
             buffer.bind();
             buffer.upload(data);
             VertexBuffer.unbind();
-            Tile tile = new Tile(buffer, m.minY(), m.maxY(), (long) m.vertices() * BYTES_PER_VERTEX);
+            Tile tile = new Tile(buffer, m.minY(), m.maxY(), (long) m.vertices() * BYTES_PER_VERTEX, b.draft());
             tile.used = frame;
-            tiles.put(b.key(), tile);
-            working.remove(b.key());
+            Tile before = tiles.put(b.key(), tile);
+            if (before != null) {
+                bytes -= before.bytes;
+                before.buffer.close();
+            }
+            arrived.add(b.key());
             bytes += tile.bytes;
             made++;
         }
@@ -203,8 +218,9 @@ final class TileStore implements AutoCloseable {
         synchronized (this) {
             millis = buildMillis;
         }
-        return String.format("tiles %d, %d MB, preparing %d, made %d (%d from disk), dropped %d, %.0f ms per tile",
-                tiles.size(), bytes >> 20, working.size(), made, read.get(), dropped, millis);
+        long drafts = tiles.values().stream().filter(t -> t.draft).count();
+        return String.format("tiles %d (%d drafts), %d MB, preparing %d, made %d (%d from disk), dropped %d, %.0f ms per tile",
+                tiles.size(), drafts, bytes >> 20, working.size(), made, read.get(), dropped, millis);
     }
 
     @Override

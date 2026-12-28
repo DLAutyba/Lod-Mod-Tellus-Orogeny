@@ -45,6 +45,7 @@ import org.lwjgl.opengl.GL11;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.List;
 
 /** Ties the far terrain to the game: draws it behind the chunks, right after the sky. */
 public final class LodClient {
@@ -153,7 +154,12 @@ public final class LodClient {
     }
 
     private static void render(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_SKY || shader == null || !LodConfig.ENABLED.get()) return;
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_SKY || shader == null) return;
+        if (!LodConfig.ENABLED.get()) {
+            // Switched off: nothing more is worked out, or it would pile up unused.
+            if (store != null) store.request(new java.util.ArrayList<>());
+            return;
+        }
         TileStore tiles = store();
         if (tiles == null) return;
         frame++;
@@ -194,7 +200,6 @@ public final class LodClient {
             if (!(zoom > 1 && seen) && sharpensOnly(k, eye, above)) urgency += 100;
             s.want.set(i, new Selection.Want(k, urgency));
         }
-        wanted = s.want.size();
 
         // Flying fast, what will be near in a few seconds is prepared next to what is near now.
         Vec3 speed = speed(eye);
@@ -204,6 +209,10 @@ public final class LodClient {
                 s.want.add(new Selection.Want(w.key(), w.urgency() + 0.5));
             }
         }
+        // Drafts that are shown (or stand ready) are made in full once nothing is missing.
+        refine(tiles, frustum, s.draw, eye, above, s.want);
+        refine(tiles, frustum, s.keep, eye, above, s.want);
+        wanted = s.want.size();
         tiles.request(s.want);
         tiles.upload(frame);
         for (TileKey k : s.keep) {
@@ -251,6 +260,16 @@ public final class LodClient {
 
     private static boolean inView(Frustum frustum, TileKey k) {
         return frustum.isVisible(new AABB(k.minX(), -512, k.minZ(), k.minX() + k.size(), 2032, k.minZ() + k.size()));
+    }
+
+    private static void refine(TileStore tiles, Frustum frustum, List<TileKey> keys, Vec3 eye, double above,
+                               List<Selection.Want> want) {
+        for (TileKey k : keys) {
+            TileStore.Tile t = tiles.get(k);
+            if (t == null || !t.draft) continue;
+            double near = Math.hypot(k.distance(eye.x, eye.z), above) / k.size();
+            want.add(new Selection.Want(k, 200 + (inView(frustum, k) ? near : near * 3 + 0.5)));
+        }
     }
 
     /** Like {@link #inView}, with room around the screen that grows with the distance. */

@@ -17,8 +17,8 @@ public final class LodConfig {
         MEMORY = b.comment("Most video memory for prepared terrain, MB. A limit, not taken at once.").defineInRange("memory_mb", 256, 64, 2048);
         THREADS = b.comment("Threads that prepare terrain; 0: half of the processor's.").defineInRange("threads", 0, 0, 16);
         DISK_CACHE = b.comment("Keep prepared terrain in the world's folder, so that it is not worked out again.").define("disk_cache", true);
-        DETAIL = b.comment("Sharpness of the far terrain: 1.5 is the coarsest and quickest, 3 the finest (about four times the work and memory).")
-                .defineInRange("sharpness", 2.5, 1.5, 3.0);
+        DETAIL = b.comment("Sharpness of the far terrain: 1.5 is the coarsest and quickest, 4 the finest (several times the work and video memory; raise memory_mb with it).")
+                .defineInRange("sharpness", 2.5, 1.5, 4.0);
         SPEC = b.build();
     }
 
