@@ -55,6 +55,7 @@ public final class LodClient {
      */
     private static final double FIRST_DETAIL = 1.5;
     private static final double MOST_ZOOM = 100;
+    private static final double HAZE_BLOCKS = 40_000;
     /** Past this zoom, what is out of view is kept only as fine as the first picture: the memory is for what is seen. */
     private static final double NARROW_ZOOM = 2;
     /** How much is made fine beyond each side of the screen, as a part of half its width. */
@@ -225,6 +226,11 @@ public final class LodClient {
         shader.safeGetUniform("LodFogColor").set(fog[0], fog[1], fog[2], 1);
         shader.safeGetUniform("LodRange").set(sunk, (float) reach() * 0.6f, (float) reach());
 
+        // (Haze thickens over some tens of kilometres, more slowly seen from high up, where the air is thin.)
+        shader.safeGetUniform("LodHaze").set((float) (HAZE_BLOCKS + 2 * above), LodConfig.HAZE.get() / 100f);
+        double curve = LodConfig.CURVATURE.get() == 0 ? 0 : 1 / (2000.0 * LodConfig.CURVATURE.get());
+        shader.safeGetUniform("LodCurve").set((float) curve);
+
         RenderSystem.enableDepthTest();
         RenderSystem.depthFunc(GL11.GL_LEQUAL);
         RenderSystem.depthMask(true);
@@ -237,7 +243,10 @@ public final class LodClient {
             TileStore.Tile t = tiles.get(k);
             t.used = frame;
             if (submerged) continue;
-            if (!frustum.isVisible(new AABB(k.minX(), t.minY, k.minZ(), k.minX() + k.size(), t.maxY, k.minZ() + k.size()))) continue;
+            // (Bent land lies lower: the box that is looked for reaches down by as much.)
+            double nearest = k.distance(eye.x, eye.z), farthest = nearest + k.size() * 1.5;
+            if (!frustum.isVisible(new AABB(k.minX(), t.minY - farthest * farthest * curve, k.minZ(),
+                    k.minX() + k.size(), t.maxY - nearest * nearest * curve, k.minZ() + k.size()))) continue;
             shader.safeGetUniform("TileOffset").set((float) (k.minX() - eye.x), (float) -eye.y, (float) (k.minZ() - eye.z));
             t.buffer.bind();
             t.buffer.drawWithShader(event.getModelViewMatrix(), projection, shader);

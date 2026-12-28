@@ -5,7 +5,7 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 /** {@code config/tellus_lod-client.toml}, or Mods, Tellus LOD, Config. */
 public final class LodConfig {
     public static final ModConfigSpec.BooleanValue ENABLED, DISK_CACHE;
-    public static final ModConfigSpec.IntValue DISTANCE, MEMORY, THREADS;
+    public static final ModConfigSpec.IntValue DISTANCE, MEMORY, THREADS, HAZE, CURVATURE;
     public static final ModConfigSpec.DoubleValue DETAIL;
     public static final ModConfigSpec SPEC;
 
@@ -19,6 +19,9 @@ public final class LodConfig {
         DISK_CACHE = b.comment("Keep prepared terrain in the world's folder, so that it is not worked out again.").define("disk_cache", true);
         DETAIL = b.comment("Sharpness of the far terrain: 1.5 is the coarsest and quickest, 4 the finest (several times the work and video memory; raise memory_mb with it).")
                 .defineInRange("sharpness", 2.5, 1.5, 4.0);
+        HAZE = b.comment("How much the air pales the far land, in percent; 0: none.").defineInRange("haze", 60, 0, 90);
+        CURVATURE = b.comment("Radius of the globe the far land bends over, in thousands of blocks; 0: flat. 2000 shows it well from high up.")
+                .defineInRange("curvature_radius", 0, 0, 100000);
         SPEC = b.build();
     }
 

@@ -26,6 +26,9 @@ public final class TellusSource implements TerrainSource {
     static final int BIOME_CELL = 1024;
     /** The same for a draft: there the biomes would take most of its time. */
     static final int DRAFT_BIOME_CELL = 32;
+    /** How much of a far point is its own speck of wood or ground, and not the colour of the whole biome. */
+    private static final double SPECKLE = 0.65;
+    private static final int SAND = 0xD6CB98;
     /** Up to this spacing single crowns are shown. */
     static final int CROWN_CELL = 8;
 
@@ -70,7 +73,7 @@ public final class TellusSource implements TerrainSource {
             throw new IllegalStateException(e);
         }
         // (The last part is changed when this mod reads the land differently, so that what is kept is made anew.)
-        return level.getSeed() + "|" + generator.settings() + "|" + algorithm + "|2";
+        return level.getSeed() + "|" + generator.settings() + "|" + algorithm + "|3";
     }
 
     private static boolean same(TerrainEngine a, TerrainEngine b) {
@@ -137,7 +140,7 @@ public final class TellusSource implements TerrainSource {
             }
             int biome = engine.biome(x, z, c);
             if (ground < EngineSettings.SEA_LEVEL - 1) out.rgb = 0x8E8E8A;
-            else land(x, z, cell, biome, out);
+            else land(x, z, cell, biome, ground, out);
         }
     }
 
@@ -145,7 +148,7 @@ public final class TellusSource implements TerrainSource {
      * Ground with its woods. Where points are close, single crowns stand up (not where the game will grow its trees,
      * but as many of them); farther off the whole wood lifts the ground a little and colours it.
      */
-    private static void land(int x, int z, int cell, int biome, Point out) {
+    private static void land(int x, int z, int cell, int biome, int ground, Point out) {
         int trees = Biomes.isRiver(biome) ? 0 : MapColors.trees(biome);
         if (cell <= CROWN_CELL && trees > 0) {
             int h = scatter(x, z);
@@ -157,8 +160,20 @@ public final class TellusSource implements TerrainSource {
             }
         } else {
             out.y += 5 * trees / 100f;
-            out.rgb = MapColors.biome(biome);
+            // Not one flat colour for a whole wood: here more of the crowns shows, there more of the ground.
+            int average = MapColors.biome(biome);
+            if (trees > 0) {
+                boolean wood = (scatter(x, z) & 127) < trees * 127 / 100;
+                int speck = wood ? mix(MapColors.leaves(biome), 0x000000, 0.2) : MapColors.ground(biome);
+                out.rgb = mix(average, speck, SPECKLE);
+            } else {
+                out.rgb = mix(average, (scatter(x, z) & 1) == 0 ? 0x000000 : 0xFFFFFF, 0.04);
+            }
         }
+        // Low shores are sandy, so that a coast has its edge; high land is a little lighter than low.
+        int above = ground - EngineSettings.SEA_LEVEL;
+        if (above <= 0 && !Biomes.isRiver(biome)) out.rgb = mix(out.rgb, SAND, 0.6);
+        else out.rgb = mix(out.rgb, 0xFFFFFF, Math.min(0.18, Math.max(0, above - 40) / 1200.0));
     }
 
     private static int scatter(int x, int z) {
