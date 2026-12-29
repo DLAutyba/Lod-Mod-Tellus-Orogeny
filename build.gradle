@@ -48,7 +48,7 @@ configurations {
 }
 
 // The main mod: its terrain engine is read directly. Optional at run time.
-def tellus = files('libs/tellus_orogeny-0.8.18.jar')
+def tellus = files('libs/tellus_orogeny-0.8.26.jar')
 
 dependencies {
     compileOnly tellus
