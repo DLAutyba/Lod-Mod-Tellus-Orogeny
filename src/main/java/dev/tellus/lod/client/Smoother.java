@@ -14,17 +14,18 @@ import net.minecraft.client.renderer.ShaderInstance;
 import org.lwjgl.opengl.GL11;
 
 /**
- * The far land drawn into a picture of twice the size and shrunk onto the screen, four points to a pixel. Far off many
- * faces fall into one pixel, and drawn straight they flicker and stripe.
+ * The far land drawn into a picture of its own and laid onto the screen. Twice the size, four points to a pixel: far
+ * off many faces fall into one pixel, and drawn straight they flicker and stripe. Half the size: a quarter of the
+ * pixels to fill, for graphics that are short of that.
  */
 final class Smoother {
     private static RenderTarget target;
 
     private Smoother() {}
 
-    /** From here on everything is drawn into the large picture, empty at first. */
-    static void begin(RenderTarget screen) {
-        int w = screen.width * 2, h = screen.height * 2;
+    /** From here on everything is drawn into the picture, empty at first. */
+    static void begin(RenderTarget screen, float scale) {
+        int w = Math.max(1, (int) (screen.width * scale)), h = Math.max(1, (int) (screen.height * scale));
         if (target == null) {
             target = new TextureTarget(w, h, true, Minecraft.ON_OSX);
             target.setClearColor(0, 0, 0, 0);

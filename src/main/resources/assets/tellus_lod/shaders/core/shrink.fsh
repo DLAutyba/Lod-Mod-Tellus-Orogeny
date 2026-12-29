@@ -7,6 +7,7 @@ in vec2 texCoord;
 out vec4 fragColor;
 
 void main() {
-    // Twice the size of the screen: the middle of a pixel lies between four points, and linear reading takes all four.
+    // At twice the size of the screen the middle of a pixel lies between four points, and linear reading takes all four;
+    // at half the size it spreads them evenly.
     fragColor = texture(Sampler0, texCoord);
 }

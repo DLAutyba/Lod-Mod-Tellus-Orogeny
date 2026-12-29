@@ -7,10 +7,11 @@ public final class LodConfig {
     public static final ModConfigSpec.BooleanValue ENABLED, DISK_CACHE, AUTO;
     public static final ModConfigSpec.IntValue DISTANCE, MEMORY, THREADS, HAZE, CURVATURE;
     public static final ModConfigSpec.DoubleValue DETAIL;
-    public static final ModConfigSpec.EnumValue<Smoothing> SMOOTHING;
+    public static final ModConfigSpec.EnumValue<Resolution> RESOLUTION;
+    public static final ModConfigSpec.IntValue UPLOAD;
     public static final ModConfigSpec SPEC;
 
-    public enum Smoothing { AUTO, ON, OFF }
+    public enum Resolution { AUTO, HALF, NORMAL, DOUBLE }
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
@@ -26,8 +27,10 @@ public final class LodConfig {
         CURVATURE = b.comment("Radius of the globe the far land bends over, in thousands of blocks; 0: flat. 2000 shows it well from high up.")
                 .defineInRange("curvature_radius", 0, 0, 100000);
         AUTO = b.comment("Set sharpness and video memory by themselves; sharpness and memory_mb are then not used.").define("auto_quality", true);
-        SMOOTHING = b.comment("Draw the far land at twice the size and shrink it: no shimmer far off, for four times the pixels. AUTO: on video cards that tell of 3 GB or more.")
-                .defineEnum("smoothing", Smoothing.AUTO);
+        RESOLUTION = b.comment("At what size the far land is drawn. DOUBLE: twice and shrunk, no shimmer, four times the pixels. HALF: half each way, a quarter of the pixels, softer; for weak graphics. AUTO: DOUBLE on video cards that tell of 3 GB or more, HALF on large screens where the video memory is not told (phones, built-in graphics), else NORMAL.")
+                .defineEnum("resolution", Resolution.AUTO);
+        UPLOAD = b.comment("Most milliseconds of a frame spent putting new land on the video card: more fills in faster, less keeps frames even.")
+                .defineInRange("upload_ms", 3, 1, 16);
         SPEC = b.build();
     }
 

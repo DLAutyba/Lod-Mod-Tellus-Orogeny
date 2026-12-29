@@ -263,7 +263,7 @@ public final class LodClient {
         refine(tiles, frustum, s.keep, eye, above, s.want);
         wanted = s.want.size();
         tiles.request(s.want);
-        tiles.upload(frame);
+        tiles.upload(frame, LodConfig.UPLOAD.get());
         for (TileKey k : s.keep) {
             TileStore.Tile t = tiles.get(k);
             if (t != null) t.used = frame;
@@ -279,12 +279,15 @@ public final class LodClient {
         double curve = LodConfig.CURVATURE.get() == 0 ? 0 : 1 / (2000.0 * LodConfig.CURVATURE.get());
         shader.safeGetUniform("LodCurve").set((float) curve);
 
-        boolean smooth = switch (LodConfig.SMOOTHING.get()) {
-            case ON -> true;
-            case OFF -> false;
-            case AUTO -> videoMb >= 3000;
+        var screen = mc.getMainRenderTarget();
+        float scale = switch (LodConfig.RESOLUTION.get()) {
+            case HALF -> 0.5f;
+            case NORMAL -> 1;
+            case DOUBLE -> 2;
+            case AUTO -> videoMb >= 3000 ? 2 : videoMb == 0 && (long) screen.width * screen.height > 1_500_000 ? 0.5f : 1;
         };
-        if (smooth) Smoother.begin(mc.getMainRenderTarget());
+        boolean apart = scale != 1;
+        if (apart) Smoother.begin(screen, scale);
         var sheet = mc.getTextureManager().getTexture(InventoryMenu.BLOCK_ATLAS);
         sheet.setBlurMipmap(false, mc.options.mipmapLevels().get() > 0);
         RenderSystem.setShaderTexture(0, sheet.getId());
@@ -333,7 +336,7 @@ public final class LodClient {
         mc.gameRenderer.lightTexture().turnOffLightLayer();
         RenderSystem.enableCull();
         // The chunks of the game come over all of it, whatever their depth.
-        if (smooth) Smoother.end(mc.getMainRenderTarget(), shrink);
+        if (apart) Smoother.end(screen, shrink);
         else RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
         tiles.trim(limit, frame);
     }

@@ -57,9 +57,8 @@ final class TileStore implements AutoCloseable {
     /** A square to make: as a draft when there is none yet, in full when there is a draft. */
     private record Job(TileKey key, boolean draft) {}
 
-    private static final int UPLOADS_PER_FRAME = 32;
-    /** No more is begun in a frame after this: a long frame is felt, a square a frame later is not. */
-    private static final long UPLOAD_NANOS = 3_000_000;
+    /** No more than so many squares are begun for each millisecond allowed: a long frame is felt, a square a frame later is not. */
+    private static final int UPLOADS_PER_MILLI = 11;
     /** Made squares that may wait for the video card; past this the threads rest, or they fill the memory. */
     private static final int MOST_WAITING = 128;
     private static final int BYTES_PER_VERTEX = 24;
@@ -184,9 +183,9 @@ final class TileStore implements AutoCloseable {
         return grid;
     }
 
-    void upload(long frame) {
+    void upload(long frame, int millis) {
         long start = System.nanoTime();
-        for (int i = 0; i < UPLOADS_PER_FRAME && System.nanoTime() - start < UPLOAD_NANOS; i++) {
+        for (int i = 0; i < millis * UPLOADS_PER_MILLI && System.nanoTime() - start < millis * 1_000_000L; i++) {
             Built b = built.poll();
             if (b == null) break;
             TileMesh m = b.mesh();
