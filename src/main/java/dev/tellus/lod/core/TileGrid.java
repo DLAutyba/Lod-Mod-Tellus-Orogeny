@@ -11,7 +11,7 @@ public record TileGrid(float[] y, int[] rgb) {
      * seconds per square there, and continents smaller than the spacing are noise however many are read.
      */
     static int step(int level) {
-        return level >= 10 ? 4 : level >= 8 ? 2 : 1;
+        return level >= 12 ? 4 : level >= 10 ? 2 : 1;
     }
 
     public static TileGrid sample(TileKey key, TerrainSource.Reader source) {

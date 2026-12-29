@@ -1,0 +1,6 @@
+{
+  "vertex": "tellus_lod:shrink",
+  "fragment": "tellus_lod:shrink",
+  "samplers": [ { "name": "Sampler0" } ],
+  "uniforms": []
+}

@@ -73,7 +73,11 @@ public final class LodClient {
     private static final KeyMapping TOGGLE = new KeyMapping("key.tellus_lod.toggle",
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K, "key.categories.tellus_lod");
 
-    private static ShaderInstance shader;
+    private static ShaderInstance shader, shrink;
+    /** Memory of the video card in MB, 0 where not told. */
+    private static long videoMb;
+    /** Cells up to this are not asked for where the game's chunks cover all of their square. */
+    private static final int COVERED_LEVEL = 2;
     private static TileStore store;
     private static Level storeLevel;
     private static long frame;
@@ -101,6 +105,8 @@ public final class LodClient {
         try {
             event.registerShader(new ShaderInstance(event.getResourceProvider(),
                     ResourceLocation.fromNamespaceAndPath(TellusLod.MODID, "lod"), DefaultVertexFormat.POSITION_COLOR), s -> shader = s);
+            event.registerShader(new ShaderInstance(event.getResourceProvider(),
+                    ResourceLocation.fromNamespaceAndPath(TellusLod.MODID, "shrink"), DefaultVertexFormat.POSITION), s -> shrink = s);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -192,14 +198,20 @@ public final class LodClient {
         double zoom = zoom(event.getProjectionMatrix().m11());
         lastZoom = zoom;
         boolean auto = LodConfig.AUTO.get();
-        if (autoBudget == 0) autoBudget = AutoQuality.budget(videoMemory(), Runtime.getRuntime().maxMemory() >> 20);
+        if (autoBudget == 0) {
+            videoMb = videoMemory();
+            autoBudget = AutoQuality.budget(videoMb, Runtime.getRuntime().maxMemory() >> 20);
+        }
         long limit = (long) (auto ? autoBudget : LodConfig.MEMORY.get()) << 20;
         double detail = auto ? QUALITY.detail() : LodConfig.DETAIL.get(), above = Math.max(0, eye.y - 200);
         double sharp = SHARPNESS.detail(detail, zoom), aside = zoom > NARROW_ZOOM ? FIRST_DETAIL : detail;
         // A little more than the screen is made fine, so that moving the view does not show coarse edges.
         double margin = OVERSCAN / Math.abs(projection.m00());
+        double covered = mc.options.getEffectiveRenderDistance() * 16 * 0.75;
         Selection s = new Selection(eye.x, eye.z, above, reach(),
-                k -> zoom <= 1 ? detail : nearView(frustum, k, eye, margin) ? sharp : aside, tiles::has);
+                // (The finest cells would lie wholly under the game's chunks there and never be seen.)
+                k -> k.level() <= COVERED_LEVEL && farthest(k, eye) < covered ? 0
+                        : zoom <= 1 ? detail : nearView(frustum, k, eye, margin) ? sharp : aside, tiles::has);
         long size = tiles.averageBytes() * (s.draw.size() + s.keep.size() + s.want.size());
         SHARPNESS.fit(detail, zoom, size, limit);
         long now = System.nanoTime();
@@ -251,6 +263,12 @@ public final class LodClient {
         double curve = LodConfig.CURVATURE.get() == 0 ? 0 : 1 / (2000.0 * LodConfig.CURVATURE.get());
         shader.safeGetUniform("LodCurve").set((float) curve);
 
+        boolean smooth = switch (LodConfig.SMOOTHING.get()) {
+            case ON -> true;
+            case OFF -> false;
+            case AUTO -> videoMb >= 3000;
+        };
+        if (smooth) Smoother.begin(mc.getMainRenderTarget());
         RenderSystem.enableDepthTest();
         RenderSystem.depthFunc(GL11.GL_LEQUAL);
         RenderSystem.depthMask(true);
@@ -291,7 +309,8 @@ public final class LodClient {
         mc.gameRenderer.lightTexture().turnOffLightLayer();
         RenderSystem.enableCull();
         // The chunks of the game come over all of it, whatever their depth.
-        RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+        if (smooth) Smoother.end(mc.getMainRenderTarget(), shrink);
+        else RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
         tiles.trim(limit, frame);
     }
 
@@ -318,6 +337,12 @@ public final class LodClient {
         double zoom = projectionScale / usual;
         // (Small changes, as of running, are none. Past the limit the finest squares are reached anyway.)
         return zoom < 1.3 ? 1 : Math.min(zoom, MOST_ZOOM);
+    }
+
+    /** Horizontal distance to the farthest corner of a square. */
+    private static double farthest(TileKey k, Vec3 eye) {
+        return Math.hypot(Math.max(eye.x - k.minX(), k.minX() + k.size() - eye.x),
+                Math.max(eye.z - k.minZ(), k.minZ() + k.size() - eye.z));
     }
 
     private static boolean inView(Frustum frustum, TileKey k) {

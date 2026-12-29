@@ -56,11 +56,11 @@ final class TileStore implements AutoCloseable {
     /** A square to make: as a draft when there is none yet, in full when there is a draft. */
     private record Job(TileKey key, boolean draft) {}
 
-    private static final int UPLOADS_PER_FRAME = 16;
+    private static final int UPLOADS_PER_FRAME = 32;
     /** No more is begun in a frame after this: a long frame is felt, a square a frame later is not. */
     private static final long UPLOAD_NANOS = 3_000_000;
     /** Made squares that may wait for the video card; past this the threads rest, or they fill the memory. */
-    private static final int MOST_WAITING = 64;
+    private static final int MOST_WAITING = 128;
     private static final int BYTES_PER_VERTEX = 16;
 
     private final ArrayDeque<Job> queue = new ArrayDeque<>();

@@ -73,7 +73,7 @@ public final class TellusSource implements TerrainSource {
             throw new IllegalStateException(e);
         }
         // (The last part is changed when this mod reads the land differently, so that what is kept is made anew.)
-        return level.getSeed() + "|" + generator.settings() + "|" + algorithm + "|3";
+        return level.getSeed() + "|" + generator.settings() + "|" + algorithm + "|4";
     }
 
     private static boolean same(TerrainEngine a, TerrainEngine b) {
@@ -151,8 +151,10 @@ public final class TellusSource implements TerrainSource {
     private static void land(int x, int z, int cell, int biome, int ground, Point out) {
         int trees = Biomes.isRiver(biome) ? 0 : MapColors.trees(biome);
         if (cell <= CROWN_CELL && trees > 0) {
-            int h = scatter(x, z);
-            if ((h & 127) < trees * 127 / 100) {
+            // One crown to four by four blocks, at the same places at every spacing; finer points also round it off.
+            int h = scatter(x & ~3, z & ~3), inX = x & 3, inZ = z & 3;
+            boolean corner = cell < 4 && (inX == 0 || inX + cell >= 4) && (inZ == 0 || inZ + cell >= 4);
+            if (!corner && (h & 127) < trees * 127 / 100) {
                 out.y += 4 + (h >>> 8 & 3);
                 out.rgb = mix(MapColors.leaves(biome), 0x000000, 0.2 + (h >>> 12 & 7) / 40.0);
             } else {

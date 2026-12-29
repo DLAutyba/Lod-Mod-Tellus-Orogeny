@@ -98,6 +98,6 @@ public final class Selection {
 
     private void wanted(TileKey key, double distance, double later) {
         // (The very coarse squares take seconds each: not before what is near.)
-        want.add(new Want(key, distance / key.size() + (key.level() >= 8 ? 1 : 0) + later));
+        want.add(new Want(key, distance / key.size() + (key.level() >= 10 ? 1 : 0) + later));
     }
 }

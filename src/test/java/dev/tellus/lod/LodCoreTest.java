@@ -123,7 +123,7 @@ class LodCoreTest {
         AutoQuality full = new AutoQuality();
         for (int i = 0; i < 200; i++) full.update(0.5, 120, 260, 700, limit);
         assertEquals(AutoQuality.START, full.detail());
-        assertEquals(1365, AutoQuality.budget(8192, 2048));
+        assertEquals(2048, AutoQuality.budget(8192, 2048));
         assertEquals(512, AutoQuality.budget(0, 2048));
     }
 
@@ -208,7 +208,7 @@ class LodCoreTest {
 
     @Test
     void sparseSamplingKeepsThePointsItReads() {
-        TileKey key = new TileKey(9, 0, 0);
+        TileKey key = new TileKey(11, 0, 0);
         TileGrid g = TileGrid.sample(key, (x, z, cell, out) -> {
             out.y = x / (float) cell + 2 * z / (float) cell;
             out.rgb = 0x102030;
@@ -221,7 +221,7 @@ class LodCoreTest {
 
     @Test
     void theWorldsOwnSettingsShapeTheFarLand() {
-        TileKey key = new TileKey(6, 0, 0);
+        TileKey key = new TileKey(8, 0, 0);
         float[] usual = TileGrid.sample(key, new TellusSource(new TerrainEngine(12345L, EngineSettings.defaults())).reader()).y();
         for (EngineSettings preset : new EngineSettings[] {EngineSettings.tall(), EngineSettings.highlands()}) {
             float[] other = TileGrid.sample(key, new TellusSource(new TerrainEngine(12345L, preset)).reader()).y();
@@ -253,7 +253,7 @@ class LodCoreTest {
                 draft[0] = d;
             }
         };
-        for (int level : new int[] {0, 8, 10}) {
+        for (int level : new int[] {0, 10, 12}) {
             TileGrid full = TileGrid.sample(new TileKey(level, 0, 0), r);
             int whole = read[0];
             read[0] = 0;
@@ -278,7 +278,7 @@ class LodCoreTest {
     @Test
     void meshFromTheEngine() {
         TellusSource source = new TellusSource(new TerrainEngine(12345L, EngineSettings.defaults()));
-        for (int level = 0; level <= 6; level += 3) { // one level per way of reading
+        for (int level = 2; level <= 8; level += 3) { // one level per way of reading
             TileMesh m = TileMesh.build(new TileKey(level, 1, -1), source.reader());
             assertTrue(m.vertices() >= 4 * 32 * 4 && m.vertices() <= (3 * 32 * 32 + 4 * 32) * 4 && m.vertices() % 4 == 0);
             assertTrue(m.minY() > -1600 && m.maxY() < 800 && m.minY() < m.maxY());

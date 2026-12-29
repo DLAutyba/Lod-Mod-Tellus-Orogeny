@@ -7,22 +7,27 @@ public final class LodConfig {
     public static final ModConfigSpec.BooleanValue ENABLED, DISK_CACHE, AUTO;
     public static final ModConfigSpec.IntValue DISTANCE, MEMORY, THREADS, HAZE, CURVATURE;
     public static final ModConfigSpec.DoubleValue DETAIL;
+    public static final ModConfigSpec.EnumValue<Smoothing> SMOOTHING;
     public static final ModConfigSpec SPEC;
+
+    public enum Smoothing { AUTO, ON, OFF }
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
         ENABLED = b.comment("Draw the far terrain.").define("enabled", true);
         DISTANCE = b.comment("How far the far terrain goes, in chunks. Up to 32768 is the usual; more, up to 262144, is experimental.")
                 .defineInRange("distance", 32768, 32, 262144);
-        MEMORY = b.comment("Most video memory for prepared terrain, MB. A limit, not taken at once.").defineInRange("memory_mb", 256, 64, 2048);
+        MEMORY = b.comment("Most video memory for prepared terrain, MB. A limit, not taken at once.").defineInRange("memory_mb", 256, 64, 4096);
         THREADS = b.comment("Threads that prepare terrain; 0: by the processor (half; all but four from twelve on).").defineInRange("threads", 0, 0, 16);
         DISK_CACHE = b.comment("Keep prepared terrain in the world's folder, so that it is not worked out again.").define("disk_cache", true);
-        DETAIL = b.comment("Sharpness of the far terrain: 1.5 is the coarsest and quickest, 4 the finest (several times the work and video memory; raise memory_mb with it).")
-                .defineInRange("sharpness", 2.5, 1.5, 4.0);
+        DETAIL = b.comment("Sharpness of the far terrain: 1.5 is the coarsest and quickest, 6 the finest (several times the work and video memory; raise memory_mb with it).")
+                .defineInRange("sharpness", 2.5, 1.5, 6.0);
         HAZE = b.comment("How much the air pales the far land, in percent; 0: none.").defineInRange("haze", 60, 0, 90);
         CURVATURE = b.comment("Radius of the globe the far land bends over, in thousands of blocks; 0: flat. 2000 shows it well from high up.")
                 .defineInRange("curvature_radius", 0, 0, 100000);
         AUTO = b.comment("Set sharpness and video memory by themselves; sharpness and memory_mb are then not used.").define("auto_quality", true);
+        SMOOTHING = b.comment("Draw the far land at twice the size and shrink it: no shimmer far off, for four times the pixels. AUTO: on video cards that tell of 3 GB or more.")
+                .defineEnum("smoothing", Smoothing.AUTO);
         SPEC = b.build();
     }
 

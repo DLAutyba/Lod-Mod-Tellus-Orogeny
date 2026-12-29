@@ -5,7 +5,7 @@ package dev.tellus.lod.core;
  * It changes by small steps and rarely, so that the land does not keep being made anew.
  */
 public final class AutoQuality {
-    public static final double LEAST = 2.0, START = 2.5, MOST = 4.0;
+    public static final double LEAST = 2.0, START = 2.5, MOST = 6.0;
     private static final double STEP = 0.25;
     /** Seconds between two changes: time for the last one to show what it costs. */
     private static final double PAUSE = 6;
@@ -14,7 +14,7 @@ public final class AutoQuality {
 
     /** The memory for squares on the video card, in MB, from what the machine has; 0 where that is not known. */
     public static int budget(long videoMb, long heapMb) {
-        if (videoMb > 0) return (int) Math.max(256, Math.min(1536, videoMb / 6));
+        if (videoMb > 0) return (int) Math.max(256, Math.min(2048, videoMb / 4));
         // (Not told: often a phone or a built-in chip, where this comes out of the same memory as all else.)
         return (int) Math.max(256, Math.min(640, heapMb / 4));
     }

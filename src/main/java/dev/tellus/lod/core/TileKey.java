@@ -1,10 +1,10 @@
 package dev.tellus.lod.core;
 
-/** A square of far terrain: {@link #QUADS} x {@link #QUADS} cells of {@code 4 << level} blocks. */
+/** A square of far terrain: {@link #QUADS} x {@link #QUADS} cells of {@code 1 << level} blocks. */
 public record TileKey(int level, int x, int z) {
     public static final int QUADS = 32;
-    public static final int FINEST_CELL = 4;
-    public static final int MAX_LEVEL = 13;
+    public static final int FINEST_CELL = 1;
+    public static final int MAX_LEVEL = 15;
 
     /** The level of the largest squares used for a far terrain of that reach: coarser ones would only cost time. */
     public static int rootLevel(double reach) {
