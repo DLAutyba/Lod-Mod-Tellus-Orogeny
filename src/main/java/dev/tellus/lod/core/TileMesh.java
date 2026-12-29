@@ -5,7 +5,7 @@ package dev.tellus.lod.core;
  * of blocks, with flat tops and upright sides. Quads of four vertices, x and z from the square's corner, y as in the
  * world. Skirts hang from the four edges, so no crack shows between squares of different detail.
  */
-public record TileMesh(float[] pos, int[] rgb, float minY, float maxY, float[] floors) {
+public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float maxY, float[] floors) {
     /** The square is cut into this many pieces each way, and for each the lowest ground is told: what surely hides. */
     public static final int PIECES = 2;
 
@@ -41,6 +41,8 @@ public record TileMesh(float[] pos, int[] rgb, float minY, float maxY, float[] f
         float min = Float.MAX_VALUE, max = -Float.MAX_VALUE;
         float[] heights = new float[n * n];
         int[] tops = new int[n * n];
+        int[] mats = new int[n * n];
+        int[] blocks = grid.mat();
         for (int j = 0; j < n; j++) {
             for (int i = 0; i < n; i++) {
                 int at = (j + 1) * w + i + 1;
@@ -51,20 +53,22 @@ public record TileMesh(float[] pos, int[] rgb, float minY, float maxY, float[] f
                 // A little of the slope's light on the tops, and no two cells quite alike.
                 double grain = (base[at] & TerrainSource.WATER) != 0 ? 1 : grain(key.minX() + i * cell, key.minZ() + j * cell);
                 heights[j * n + i] = h;
-                tops[j * n + i] = shade(base[at], (1 + RELIEF * (light(east, south) - 1)) * grain);
+                // (A textured top is as the game shows it: evenly lit, the grain is in the picture.)
+                mats[j * n + i] = Materials.top(blocks[at]);
+                tops[j * n + i] = blocks[at] != 0 ? base[at] & 0xFFFFFF : shade(base[at], (1 + RELIEF * (light(east, south) - 1)) * grain);
                 // The sides to the east and to the south; those to the west and north belong to the cell over there.
                 float e = y[at + 1], so = y[at + w];
                 if (e != h) {
-                    int side = side(base[e < h ? at : at + 1], Math.abs(h - e), cliff, SIDE_X);
-                    b.quad(x1, h, z0, x1, e, z0, x1, e, z1, x1, h, z1, side);
+                    int owner = e < h ? at : at + 1;
+                    b.side(x1, z0, x1, z1, h, e, base[owner], blocks[owner], cliff, SIDE_X);
                 }
                 if (so != h) {
-                    int side = side(base[so < h ? at : at + w], Math.abs(h - so), cliff, SIDE_Z);
-                    b.quad(x0, h, z1, x0, so, z1, x1, so, z1, x1, h, z1, side);
+                    int owner = so < h ? at : at + w;
+                    b.side(x0, z1, x1, z1, h, so, base[owner], blocks[owner], cliff, SIDE_Z);
                 }
             }
         }
-        tops(b, heights, tops, cell);
+        tops(b, heights, tops, mats, cell);
         float[] floors = new float[PIECES * PIECES];
         java.util.Arrays.fill(floors, Float.MAX_VALUE);
         for (int j = 0; j < n; j++) {
@@ -77,16 +81,16 @@ public record TileMesh(float[] pos, int[] rgb, float minY, float maxY, float[] f
         for (int i = 0; i < n; i++) {
             float a = i * cell, c = a + cell;
             float north = y[w + i + 1], south = y[n * w + i + 1], west = y[(i + 1) * w + 1], east = y[(i + 1) * w + n];
-            b.skirt(a, 0, c, 0, north, depth, shade(base[w + i + 1], SIDE_Z));
-            b.skirt(a, far, c, far, south, depth, shade(base[n * w + i + 1], SIDE_Z));
-            b.skirt(0, a, 0, c, west, depth, shade(base[(i + 1) * w + 1], SIDE_X));
-            b.skirt(far, a, far, c, east, depth, shade(base[(i + 1) * w + n], SIDE_X));
+            b.skirt(a, 0, c, 0, north, depth, base[w + i + 1], blocks[w + i + 1], SIDE_Z);
+            b.skirt(a, far, c, far, south, depth, base[n * w + i + 1], blocks[n * w + i + 1], SIDE_Z);
+            b.skirt(0, a, 0, c, west, depth, base[(i + 1) * w + 1], blocks[(i + 1) * w + 1], SIDE_X);
+            b.skirt(far, a, far, c, east, depth, base[(i + 1) * w + n], blocks[(i + 1) * w + n], SIDE_X);
         }
-        return new TileMesh(b.positions(), b.colours(), min - depth, max, floors);
+        return new TileMesh(b.positions(), b.colours(), b.materials(), min - depth, max, floors);
     }
 
     /** The tops, those alike and beside each other as one: open water is then a few faces instead of hundreds. */
-    private static void tops(Builder b, float[] y, int[] rgb, int cell) {
+    private static void tops(Builder b, float[] y, int[] rgb, int[] mat, int cell) {
         int n = TileKey.QUADS;
         boolean[] done = new boolean[n * n];
         for (int j = 0; j < n; j++) {
@@ -94,24 +98,20 @@ public record TileMesh(float[] pos, int[] rgb, float minY, float maxY, float[] f
                 int at = j * n + i;
                 if (done[at]) continue;
                 float h = y[at];
-                int colour = rgb[at], wide = 1, deep = 1;
-                while (i + wide < n && !done[at + wide] && y[at + wide] == h && rgb[at + wide] == colour) wide++;
+                int colour = rgb[at], block = mat[at], wide = 1, deep = 1;
+                while (i + wide < n && !done[at + wide] && y[at + wide] == h && rgb[at + wide] == colour && mat[at + wide] == block) wide++;
                 grow:
                 for (; j + deep < n; deep++) {
                     for (int k = 0; k < wide; k++) {
                         int under = at + deep * n + k;
-                        if (done[under] || y[under] != h || rgb[under] != colour) break grow;
+                        if (done[under] || y[under] != h || rgb[under] != colour || mat[under] != block) break grow;
                     }
                 }
                 for (int d = 0; d < deep; d++) java.util.Arrays.fill(done, at + d * n, at + d * n + wide, true);
                 float x0 = i * cell, x1 = (i + wide) * cell, z0 = j * cell, z1 = (j + deep) * cell;
-                b.quad(x0, h, z0, x0, h, z1, x1, h, z1, x1, h, z0, colour);
+                b.quad(x0, h, z0, x0, h, z1, x1, h, z1, x1, h, z0, colour, block);
             }
         }
-    }
-
-    private static int side(int top, float height, float cliff, double light) {
-        return shade(height > cliff ? ROCK : top, light);
     }
 
     /** A steady brightness of a cell, a few percent either way. */
@@ -137,28 +137,57 @@ public record TileMesh(float[] pos, int[] rgb, float minY, float maxY, float[] f
     private static final class Builder {
         private float[] pos = new float[3 * 8192];
         private int[] rgb = new int[8192];
+        private byte[] mat = new byte[8192];
         private int at;
 
+        /** The side between two heights, x and z along it, lit by {@code light}. */
+        void side(float x0, float z0, float x1, float z1, float h, float other, int colour, int block, float cliff, double light) {
+            float high = Math.max(h, other), low = Math.min(h, other);
+            boolean wall = high - low > cliff;
+            if (block == 0) {
+                wall(x0, z0, x1, z1, h, other, shade(wall ? ROCK : colour, light), Materials.NONE);
+                return;
+            }
+            // The highest block shows the side of the top material, all below it what lies underneath. (Turned so that
+            // the face has the same winding either way up.)
+            float cut = Math.max(low, high - 1);
+            int tint = Materials.top(block) == Materials.under(block) ? colour & 0xFFFFFF : 0xFFFFFF;
+            int upper = Materials.top(block) == Materials.WATER || Materials.top(block) >= Materials.OAK_LEAVES ? colour & 0xFFFFFF : tint;
+            wall(x0, z0, x1, z1, high, cut, shade(upper, light), Materials.side(block));
+            if (cut > low) {
+                int under = Materials.under(block);
+                wall(x0, z0, x1, z1, cut, low, shade(under >= Materials.OAK_LEAVES ? colour & 0xFFFFFF : 0xFFFFFF, light), under);
+            }
+        }
+
+        private void wall(float x0, float z0, float x1, float z1, float from, float to, int colour, int block) {
+            quad(x0, from, z0, x0, to, z0, x1, to, z1, x1, from, z1, colour, block);
+        }
+
         void quad(float ax, float ay, float az, float bx, float by, float bz, float cx, float cy, float cz,
-                  float dx, float dy, float dz, int colour) {
+                  float dx, float dy, float dz, int colour, int block) {
             if (at + 4 > rgb.length) {
                 pos = java.util.Arrays.copyOf(pos, pos.length * 2);
                 rgb = java.util.Arrays.copyOf(rgb, rgb.length * 2);
+                mat = java.util.Arrays.copyOf(mat, mat.length * 2);
             }
-            add(ax, ay, az, colour);
-            add(bx, by, bz, colour);
-            add(cx, cy, cz, colour);
-            add(dx, dy, dz, colour);
+            add(ax, ay, az, colour, block);
+            add(bx, by, bz, colour, block);
+            add(cx, cy, cz, colour, block);
+            add(dx, dy, dz, colour, block);
         }
 
-        void skirt(float x0, float z0, float x1, float z1, float top, float depth, int colour) {
-            quad(x0, top, z0, x0, top - depth, z0, x1, top - depth, z1, x1, top, z1, colour);
+        void skirt(float x0, float z0, float x1, float z1, float top, float depth, int colour, int block, double light) {
+            int under = block == 0 ? Materials.NONE : Materials.under(block);
+            int tint = under == Materials.NONE || under >= Materials.OAK_LEAVES ? colour & 0xFFFFFF : 0xFFFFFF;
+            wall(x0, z0, x1, z1, top, top - depth, shade(tint, light), under);
         }
 
-        private void add(float x, float y, float z, int colour) {
+        private void add(float x, float y, float z, int colour, int block) {
             pos[at * 3] = x;
             pos[at * 3 + 1] = y;
             pos[at * 3 + 2] = z;
+            mat[at] = (byte) block;
             rgb[at++] = colour;
         }
 
@@ -168,6 +197,10 @@ public record TileMesh(float[] pos, int[] rgb, float minY, float maxY, float[] f
 
         int[] colours() {
             return java.util.Arrays.copyOf(rgb, at);
+        }
+
+        byte[] materials() {
+            return java.util.Arrays.copyOf(mat, at);
         }
     }
 }

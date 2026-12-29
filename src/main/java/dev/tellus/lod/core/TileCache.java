@@ -19,7 +19,7 @@ import java.util.zip.InflaterInputStream;
  * terrain. Anything wrong with a file only means that the square is worked out again. Safe for several threads.
  */
 public final class TileCache {
-    private static final int MAGIC = 0x544C4F44; // "TLOD"
+    private static final int MAGIC = 0x544C4F45; // "TLOE"
 
     private final Path dir;
 
@@ -70,8 +70,10 @@ public final class TileCache {
             int[] rgb = new int[n];
             for (int i = 0; i < n; i++) y[i] = in.readFloat();
             for (int i = 0; i < n; i++) rgb[i] = in.readInt();
+            int[] mat = new int[n];
+            for (int i = 0; i < n; i++) mat[i] = in.readUnsignedShort();
             if (in.read() != -1) throw new IOException("too long");
-            return new TileGrid(y, rgb);
+            return new TileGrid(y, rgb, mat);
         } catch (NoSuchFileException e) {
             return null;
         } catch (IOException e) {
@@ -92,6 +94,7 @@ public final class TileCache {
                 out.writeInt(MAGIC);
                 for (float v : grid.y()) out.writeFloat(v);
                 for (int v : grid.rgb()) out.writeInt(v);
+                for (int v : grid.mat()) out.writeShort(v);
             }
             Files.move(temp, file(key), StandardCopyOption.REPLACE_EXISTING);
         } finally {

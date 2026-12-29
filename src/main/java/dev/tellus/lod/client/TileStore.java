@@ -61,11 +61,12 @@ final class TileStore implements AutoCloseable {
     private static final long UPLOAD_NANOS = 3_000_000;
     /** Made squares that may wait for the video card; past this the threads rest, or they fill the memory. */
     private static final int MOST_WAITING = 128;
-    private static final int BYTES_PER_VERTEX = 16;
+    private static final int BYTES_PER_VERTEX = 24;
 
     private final ArrayDeque<Job> queue = new ArrayDeque<>();
     private final Set<TileKey> failed = ConcurrentHashMap.newKeySet();
     private final int threads;
+    private final Palette palette = new Palette();
     private final ThreadLocal<TerrainSource.Reader> readers;
     private final Map<TileKey, Tile> tiles = new HashMap<>();
     private final Set<TileKey> working = ConcurrentHashMap.newKeySet();
@@ -95,6 +96,15 @@ final class TileStore implements AutoCloseable {
 
     Tile get(TileKey key) {
         return tiles.get(key);
+    }
+
+    /** The size of one block texture on the sheet, for the shader. */
+    float spriteWidth() {
+        return palette.width;
+    }
+
+    float spriteHeight() {
+        return palette.height;
     }
 
     boolean has(TileKey key) {
@@ -175,10 +185,13 @@ final class TileStore implements AutoCloseable {
             Built b = built.poll();
             if (b == null) break;
             TileMesh m = b.mesh();
-            BufferBuilder builder = new BufferBuilder(scratch, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            BufferBuilder builder = new BufferBuilder(scratch, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
             float[] p = m.pos();
             for (int v = 0; v < m.vertices(); v++) {
-                builder.addVertex(p[v * 3], p[v * 3 + 1], p[v * 3 + 2]).setColor(0xFF000000 | m.rgb()[v]);
+                int material = m.mat()[v] & 255;
+                builder.addVertex(p[v * 3], p[v * 3 + 1], p[v * 3 + 2])
+                        .setUv(palette.u(material), palette.v(material))
+                        .setColor(0xFF000000 | m.rgb()[v]);
             }
             MeshData data = builder.buildOrThrow();
             VertexBuffer buffer = new VertexBuffer(VertexBuffer.Usage.STATIC);

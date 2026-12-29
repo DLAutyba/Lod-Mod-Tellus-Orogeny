@@ -2,6 +2,7 @@
 
 in vec3 Position;
 in vec4 Color;
+in vec2 UV0;
 
 uniform sampler2D Sampler2;
 uniform mat4 ModelViewMat;
@@ -11,10 +12,14 @@ uniform vec3 LodRange;
 uniform float LodCurve;
 
 out vec4 vertexColor;
+out vec2 sprite;
+out vec3 place;
 out float flatDistance;
 out float depthW;
 
 void main() {
+    sprite = UV0;
+    place = Position; // (from the square's corner, which lies on whole blocks: a block is one unit)
     vec3 pos = Position + TileOffset;
     // Near the camera the game's own chunks come over this. Under them it lies a little lower, so that it does not stick
     // out, and where a chunk is not there yet there is land and no hole. It comes up again while still under them: where

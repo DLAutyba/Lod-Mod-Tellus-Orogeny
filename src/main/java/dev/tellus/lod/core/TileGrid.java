@@ -4,7 +4,7 @@ package dev.tellus.lod.core;
  * What the terrain says about one square: height and colour at its points and one point around them (for the shading
  * of the edges). This is what costs time, so this is what is kept on disk.
  */
-public record TileGrid(float[] y, int[] rgb) {
+public record TileGrid(float[] y, int[] rgb, int[] mat) {
     public static final int WIDTH = TileKey.QUADS + 3;
     /**
      * Over kilometres between points only every second, and farther still every fourth, is asked for: each costs
@@ -37,7 +37,6 @@ public record TileGrid(float[] y, int[] rgb) {
                 rc[b * n + a] = p.rgb;
             }
         }
-        source.done();
         for (int j = 0; j < w; j++) {
             for (int i = 0; i < w; i++) {
                 // Between read points: by the nearness to the four around.
@@ -53,6 +52,11 @@ public record TileGrid(float[] y, int[] rgb) {
                 rgb[j * w + i] = out | rc[k0] & TerrainSource.WATER;
             }
         }
-        return new TileGrid(y, rgb);
+        int[] mat = new int[w * w];
+        TileGrid grid = new TileGrid(y, rgb, mat);
+        // Close by, the very blocks of the game. (The read points are then those of the grid, one for one.)
+        if (!draft && cell <= TerrainSource.BLOCK_CELL) source.blocks(key, grid);
+        source.done();
+        return grid;
     }
 }

@@ -12,7 +12,16 @@ public interface TerrainSource {
     }
 
     /** A reader for one thread. {@code cell} is the spacing of the points asked for: wider spacing may be cheaper and rougher. */
+    /** Up to this spacing blocks are told apart and textured. */
+    int BLOCK_CELL = 4;
+
     interface Reader {
+        /**
+         * Puts the blocks of the game on a grid just read, in full, at every point of it: materials, and where a
+         * material is given also the height and the tint in place of the colour.
+         */
+        default void blocks(TileKey key, TileGrid grid) {}
+
         void read(int x, int z, int cell, Point out);
 
         /** Called when a square is finished: what was remembered for it alone can be let go. */

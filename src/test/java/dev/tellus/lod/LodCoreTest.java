@@ -1,5 +1,6 @@
 package dev.tellus.lod;
 
+import dev.tellus.lod.core.Materials;
 import dev.tellus.lod.core.Horizon;
 import dev.tellus.lod.core.AutoQuality;
 import dev.tellus.lod.core.TerrainSource;
@@ -273,6 +274,29 @@ class LodCoreTest {
         };
         // One top and the four skirts of 32 faces each.
         assertEquals((1 + 4 * 32) * 4, TileMesh.build(new TileKey(0, 0, 0), sea).vertices());
+    }
+
+    @Test
+    void closeByTheBlocksOfTheGameAreChosen() {
+        TellusSource source = new TellusSource(new TerrainEngine(12345L, EngineSettings.defaults()));
+        for (int level = 0; level <= 3; level++) {
+            TileKey key = new TileKey(level, 3, -2);
+            TileGrid g = TileGrid.sample(key, source.reader());
+            int textured = 0;
+            for (int m : g.mat()) if (m != 0) textured++;
+            // Up to four blocks between points every point has its blocks; wider, none.
+            assertEquals(key.cell() <= 4 ? g.mat().length : 0, textured, "level " + level);
+            TileMesh mesh = TileMesh.build(key, g);
+            // Nothing stands up into the sky.
+            for (int x = -40; x < 40; x += 7) {
+                TileGrid far = TileGrid.sample(new TileKey(level, x, 5 * x), source.reader());
+                for (float h : far.y()) assertTrue(h > -1100 && h < 800, "height " + h);
+            }
+            assertEquals(mesh.vertices(), mesh.mat().length);
+            for (byte m : mesh.mat()) assertTrue(m >= 0 && m < Materials.COUNT);
+        }
+        // A first quick picture has none.
+        for (int m : TileGrid.sample(new TileKey(0, 3, -2), source.reader(), true).mat()) assertEquals(0, m);
     }
 
     @Test

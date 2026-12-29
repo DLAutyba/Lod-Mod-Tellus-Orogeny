@@ -34,6 +34,9 @@ import net.neoforged.fml.ModList;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
+import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
+import net.minecraft.world.inventory.InventoryMenu;
 import net.neoforged.neoforge.client.event.CustomizeGuiOverlayEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.event.RegisterShadersEvent;
@@ -50,6 +53,8 @@ import org.lwjgl.opengl.GL11;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 
 /** Ties the far terrain to the game: draws it behind the chunks, right after the sky. */
@@ -82,6 +87,8 @@ public final class LodClient {
     private static Level storeLevel;
     private static long frame;
     private static int drawn, wanted, hidden;
+    /** The squares of the last frame that stood behind mountains. */
+    private static final Set<TileKey> unseen = new HashSet<>();
     private static double lastZoom = 1;
     private static final double FAST = 20, AHEAD_SECONDS = 4;
     private static Vec3 lastEye, velocity = Vec3.ZERO;
@@ -94,6 +101,9 @@ public final class LodClient {
         container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
         modBus.addListener((RegisterKeyMappingsEvent e) -> e.register(TOGGLE));
         modBus.addListener(LodClient::shaders);
+        // (Another resource pack moves the pictures on the sheet: the squares are built with their places.)
+        modBus.addListener((RegisterClientReloadListenersEvent e) ->
+                e.registerReloadListener((ResourceManagerReloadListener) manager -> drop()));
         NeoForge.EVENT_BUS.addListener(LodClient::render);
         NeoForge.EVENT_BUS.addListener(LodClient::fog);
         NeoForge.EVENT_BUS.addListener(LodClient::tick);
@@ -104,7 +114,7 @@ public final class LodClient {
     private static void shaders(RegisterShadersEvent event) {
         try {
             event.registerShader(new ShaderInstance(event.getResourceProvider(),
-                    ResourceLocation.fromNamespaceAndPath(TellusLod.MODID, "lod"), DefaultVertexFormat.POSITION_COLOR), s -> shader = s);
+                    ResourceLocation.fromNamespaceAndPath(TellusLod.MODID, "lod"), DefaultVertexFormat.POSITION_TEX_COLOR), s -> shader = s);
             event.registerShader(new ShaderInstance(event.getResourceProvider(),
                     ResourceLocation.fromNamespaceAndPath(TellusLod.MODID, "shrink"), DefaultVertexFormat.POSITION), s -> shrink = s);
         } catch (IOException e) {
@@ -212,6 +222,9 @@ public final class LodClient {
                 // (The finest cells would lie wholly under the game's chunks there and never be seen.)
                 k -> k.level() <= COVERED_LEVEL && farthest(k, eye) < covered ? 0
                         : zoom <= 1 ? detail : nearView(frustum, k, eye, margin) ? sharp : aside, tiles::has);
+        // What lies in a hidden square is not seen either. Through a zoom, where the finest squares are asked for in
+        // thousands, they are not made; else they wait until all that is seen is there.
+        if (zoom > 1) s.want.removeIf(w -> unseen(w.key()));
         long size = tiles.averageBytes() * (s.draw.size() + s.keep.size() + s.want.size());
         SHARPNESS.fit(detail, zoom, size, limit);
         long now = System.nanoTime();
@@ -230,6 +243,7 @@ public final class LodClient {
             double urgency = seen ? w.urgency() : w.urgency() * 3 + 0.5;
             // What only sharpens waits until the whole first picture is there.
             if (!(zoom > 1 && seen) && sharpensOnly(k, eye, above)) urgency += 100;
+            if (unseen(k)) urgency += 200;
             s.want.set(i, new Selection.Want(k, urgency));
         }
 
@@ -269,6 +283,10 @@ public final class LodClient {
             case AUTO -> videoMb >= 3000;
         };
         if (smooth) Smoother.begin(mc.getMainRenderTarget());
+        var sheet = mc.getTextureManager().getTexture(InventoryMenu.BLOCK_ATLAS);
+        sheet.setBlurMipmap(false, mc.options.mipmapLevels().get() > 0);
+        RenderSystem.setShaderTexture(0, sheet.getId());
+        shader.safeGetUniform("LodSprite").set(tiles.spriteWidth(), tiles.spriteHeight());
         RenderSystem.enableDepthTest();
         RenderSystem.depthFunc(GL11.GL_LEQUAL);
         RenderSystem.depthMask(true);
@@ -283,6 +301,7 @@ public final class LodClient {
         s.draw.sort(Comparator.comparingDouble(k -> k.distance(eye.x, eye.z)));
         Horizon horizon = new Horizon(eye.x, eye.y, eye.z, curve, sunk * 2);
         hidden = 0;
+        unseen.clear();
         for (TileKey k : s.draw) {
             TileStore.Tile t = tiles.get(k);
             t.used = frame;
@@ -294,6 +313,7 @@ public final class LodClient {
             }
             if (behind) {
                 hidden++;
+                unseen.add(k);
                 continue;
             }
             // (Bent land lies lower: the box that is looked for reaches down by as much.)
@@ -337,6 +357,14 @@ public final class LodClient {
         double zoom = projectionScale / usual;
         // (Small changes, as of running, are none. Past the limit the finest squares are reached anyway.)
         return zoom < 1.3 ? 1 : Math.min(zoom, MOST_ZOOM);
+    }
+
+    /** Whether the square, or one it is a part of, was hidden. */
+    private static boolean unseen(TileKey k) {
+        for (int level = k.level(), x = k.x(), z = k.z(); level <= TileKey.MAX_LEVEL; level++, x >>= 1, z >>= 1) {
+            if (unseen.contains(new TileKey(level, x, z))) return true;
+        }
+        return false;
     }
 
     /** Horizontal distance to the farthest corner of a square. */
