@@ -9,8 +9,17 @@ public record TileMesh(float[] pos, int[] rgb, float minY, float maxY, float[] f
     /** The square is cut into this many pieces each way, and for each the lowest ground is told: what surely hides. */
     public static final int PIECES = 2;
 
-    /** How bright a side that looks east or west, and one that looks north or south, against a top: as the game's blocks. */
-    private static final double SIDE_X = 0.62, SIDE_Z = 0.8;
+    /**
+     * How bright a side that looks east or west, and one that looks north or south, against a top: as measured in the
+     * game, its corner shading included. A slope seen from the ground is mostly sides, so lighter ones make far land
+     * pale against the near.
+     */
+    private static final double SIDE_X = 0.55, SIDE_Z = 0.72;
+    /**
+     * How much slopes shade the tops. The same at every level of detail: otherwise a slope changes its brightness where
+     * one level gives way to the next, a visible seam.
+     */
+    private static final double RELIEF = 0.7;
     private static final int ROCK = 0x7C7A74;
 
     public int vertices() {
@@ -29,8 +38,6 @@ public record TileMesh(float[] pos, int[] rgb, float minY, float maxY, float[] f
         // Higher than this a side is a wall of rock. (More than a tree stands over the ground beside it.)
         float cliff = Math.max(9, cell * 1.1f);
         Builder b = new Builder();
-        // Far off a side is thinner than a pixel: dark ones make stripes there, so the slopes are shaded on top instead.
-        double dim = key.level() <= 1 ? 1 : 0.45, relief = key.level() <= 1 ? 0.6 : 0.85;
         float min = Float.MAX_VALUE, max = -Float.MAX_VALUE;
         float[] heights = new float[n * n];
         int[] tops = new int[n * n];
@@ -44,15 +51,15 @@ public record TileMesh(float[] pos, int[] rgb, float minY, float maxY, float[] f
                 // A little of the slope's light on the tops, and no two cells quite alike.
                 double grain = (base[at] & TerrainSource.WATER) != 0 ? 1 : grain(key.minX() + i * cell, key.minZ() + j * cell);
                 heights[j * n + i] = h;
-                tops[j * n + i] = shade(base[at], (1 + relief * (light(east, south) - 1)) * grain);
+                tops[j * n + i] = shade(base[at], (1 + RELIEF * (light(east, south) - 1)) * grain);
                 // The sides to the east and to the south; those to the west and north belong to the cell over there.
                 float e = y[at + 1], so = y[at + w];
                 if (e != h) {
-                    int side = side(base[e < h ? at : at + 1], Math.abs(h - e), cliff, cell, 1 - (1 - SIDE_X) * dim);
+                    int side = side(base[e < h ? at : at + 1], Math.abs(h - e), cliff, SIDE_X);
                     b.quad(x1, h, z0, x1, e, z0, x1, e, z1, x1, h, z1, side);
                 }
                 if (so != h) {
-                    int side = side(base[so < h ? at : at + w], Math.abs(h - so), cliff, cell, 1 - (1 - SIDE_Z) * dim);
+                    int side = side(base[so < h ? at : at + w], Math.abs(h - so), cliff, SIDE_Z);
                     b.quad(x0, h, z1, x0, so, z1, x1, so, z1, x1, h, z1, side);
                 }
             }
@@ -103,10 +110,8 @@ public record TileMesh(float[] pos, int[] rgb, float minY, float maxY, float[] f
         }
     }
 
-    private static int side(int top, float height, float cliff, int cell, double light) {
-        // A low step is hardly a side at all: it is darkened by as much as it stands against the width of the cell.
-        double part = Math.min(1, 0.3 + height / (2.0 * cell));
-        return shade(height > cliff ? ROCK : top, 1 - (1 - light) * part);
+    private static int side(int top, float height, float cliff, double light) {
+        return shade(height > cliff ? ROCK : top, light);
     }
 
     /** A steady brightness of a cell, a few percent either way. */
