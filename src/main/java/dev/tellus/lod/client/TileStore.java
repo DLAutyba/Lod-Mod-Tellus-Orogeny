@@ -39,6 +39,8 @@ final class TileStore implements AutoCloseable {
         long used;
         /** A quick first picture, to be made again in full. */
         final boolean draft;
+        /** See {@link TileMesh#floors}. */
+        float[] floors;
 
         Tile(VertexBuffer buffer, float minY, float maxY, long bytes, boolean draft) {
             this.draft = draft;
@@ -185,6 +187,7 @@ final class TileStore implements AutoCloseable {
             VertexBuffer.unbind();
             Tile tile = new Tile(buffer, m.minY(), m.maxY(), (long) m.vertices() * BYTES_PER_VERTEX, b.draft());
             tile.used = frame;
+            tile.floors = m.floors();
             Tile before = tiles.put(b.key(), tile);
             if (before != null) {
                 bytes -= before.bytes;

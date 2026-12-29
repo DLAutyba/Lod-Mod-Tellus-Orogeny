@@ -7,6 +7,8 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexBuffer;
 import dev.tellus.lod.TellusLod;
 import dev.tellus.lod.core.AutoQuality;
+import dev.tellus.lod.core.Horizon;
+import dev.tellus.lod.core.TileMesh;
 import dev.tellus.lod.core.Selection;
 import dev.tellus.lod.core.TerrainSource;
 import dev.tellus.lod.core.TileCache;
@@ -47,6 +49,7 @@ import org.lwjgl.opengl.GL11;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.Comparator;
 import java.util.List;
 
 /** Ties the far terrain to the game: draws it behind the chunks, right after the sky. */
@@ -74,7 +77,7 @@ public final class LodClient {
     private static TileStore store;
     private static Level storeLevel;
     private static long frame;
-    private static int drawn, wanted;
+    private static int drawn, wanted, hidden;
     private static double lastZoom = 1;
     private static final double FAST = 20, AHEAD_SECONDS = 4;
     private static Vec3 lastEye, velocity = Vec3.ZERO;
@@ -218,11 +221,12 @@ public final class LodClient {
             s.want.set(i, new Selection.Want(k, urgency));
         }
 
-        // Flying fast, what will be near in a few seconds is prepared next to what is near now.
+        // Flying, climbing or diving fast, what will be near in a few seconds is prepared next to what is near now.
         Vec3 speed = speed(eye);
-        if (speed.horizontalDistanceSqr() > FAST * FAST) {
+        if (speed.lengthSqr() > FAST * FAST) {
             double px = eye.x + speed.x * AHEAD_SECONDS, pz = eye.z + speed.z * AHEAD_SECONDS;
-            for (Selection.Want w : new Selection(px, pz, above, reach(), k -> detail, tiles::has).want) {
+            double high = Math.max(0, eye.y + speed.y * AHEAD_SECONDS - 200);
+            for (Selection.Want w : new Selection(px, pz, high, reach(), k -> detail, tiles::has).want) {
                 s.want.add(new Selection.Want(w.key(), w.urgency() + 0.5));
             }
         }
@@ -255,10 +259,24 @@ public final class LodClient {
         drawn = 0;
         // Under water, in lava or snow one sees a few blocks: the far land would show through them. It is still prepared.
         boolean submerged = event.getCamera().getFluidInCamera() != FogType.NONE;
+        // From near to far, so that what stands in front can hide what is behind it. Hidden squares are only not
+        // drawn: they stay ready for the next look.
+        s.draw.sort(Comparator.comparingDouble(k -> k.distance(eye.x, eye.z)));
+        Horizon horizon = new Horizon(eye.x, eye.y, eye.z, curve, sunk * 2);
+        hidden = 0;
         for (TileKey k : s.draw) {
             TileStore.Tile t = tiles.get(k);
             t.used = frame;
             if (submerged) continue;
+            boolean behind = horizon.hides(k.minX(), k.minZ(), k.size(), t.maxY);
+            double piece = (double) k.size() / TileMesh.PIECES;
+            for (int i = 0; i < t.floors.length; i++) {
+                horizon.add(k.minX() + i % TileMesh.PIECES * piece, k.minZ() + i / TileMesh.PIECES * piece, piece, t.floors[i]);
+            }
+            if (behind) {
+                hidden++;
+                continue;
+            }
             // (Bent land lies lower: the box that is looked for reaches down by as much.)
             double nearest = k.distance(eye.x, eye.z), farthest = nearest + k.size() * 1.5;
             if (!frustum.isVisible(new AABB(k.minX(), t.minY - farthest * farthest * curve, k.minZ(),
@@ -354,7 +372,7 @@ public final class LodClient {
             event.getLeft().add("Tellus LOD: no Tellus Orogeny world of this computer");
             return;
         }
-        event.getLeft().add("Tellus LOD: " + (LodConfig.ENABLED.get() ? "drawn " + drawn + ", waiting " + wanted + ", zoom " + String.format("%.1f", lastZoom) : "off (K)"));
+        event.getLeft().add("Tellus LOD: " + (LodConfig.ENABLED.get() ? "drawn " + drawn + ", hidden " + hidden + ", waiting " + wanted + ", zoom " + String.format("%.1f", lastZoom) : "off (K)"));
         event.getLeft().add("Tellus LOD: " + store.stats());
         boolean auto = LodConfig.AUTO.get();
         event.getLeft().add(String.format("Tellus LOD: %s, sharpness %.2f, video memory up to %d MB",

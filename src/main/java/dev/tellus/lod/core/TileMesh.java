@@ -5,7 +5,10 @@ package dev.tellus.lod.core;
  * of blocks, with flat tops and upright sides. Quads of four vertices, x and z from the square's corner, y as in the
  * world. Skirts hang from the four edges, so no crack shows between squares of different detail.
  */
-public record TileMesh(float[] pos, int[] rgb, float minY, float maxY) {
+public record TileMesh(float[] pos, int[] rgb, float minY, float maxY, float[] floors) {
+    /** The square is cut into this many pieces each way, and for each the lowest ground is told: what surely hides. */
+    public static final int PIECES = 2;
+
     /** How bright a side that looks east or west, and one that looks north or south, against a top: as the game's blocks. */
     private static final double SIDE_X = 0.62, SIDE_Z = 0.8;
     private static final int ROCK = 0x7C7A74;
@@ -55,6 +58,14 @@ public record TileMesh(float[] pos, int[] rgb, float minY, float maxY) {
             }
         }
         tops(b, heights, tops, cell);
+        float[] floors = new float[PIECES * PIECES];
+        java.util.Arrays.fill(floors, Float.MAX_VALUE);
+        for (int j = 0; j < n; j++) {
+            for (int i = 0; i < n; i++) {
+                int piece = j * PIECES / n * PIECES + i * PIECES / n;
+                floors[piece] = Math.min(floors[piece], heights[j * n + i]);
+            }
+        }
         float far = n * cell;
         for (int i = 0; i < n; i++) {
             float a = i * cell, c = a + cell;
@@ -64,7 +75,7 @@ public record TileMesh(float[] pos, int[] rgb, float minY, float maxY) {
             b.skirt(0, a, 0, c, west, depth, shade(base[(i + 1) * w + 1], SIDE_X));
             b.skirt(far, a, far, c, east, depth, shade(base[(i + 1) * w + n], SIDE_X));
         }
-        return new TileMesh(b.positions(), b.colours(), min - depth, max);
+        return new TileMesh(b.positions(), b.colours(), min - depth, max, floors);
     }
 
     /** The tops, those alike and beside each other as one: open water is then a few faces instead of hundreds. */

@@ -1,5 +1,6 @@
 package dev.tellus.lod;
 
+import dev.tellus.lod.core.Horizon;
 import dev.tellus.lod.core.AutoQuality;
 import dev.tellus.lod.core.TerrainSource;
 import dev.tellus.lod.core.ZoomSharpness;
@@ -44,6 +45,65 @@ class LodCoreTest {
             double x = px + Math.cos(a) * d, z = pz + Math.sin(a) * d;
             assertEquals(1, over(s, x, z), "at " + x + " " + z);
         }
+    }
+
+    @Test
+    void ridgesHideOnlyWhatNoLineReaches() {
+        Horizon h = new Horizon(0, 100, 0, 0, 0);
+        // A wall 300 high at x 1000, wide across the view to the east.
+        for (int z = -2000; z < 2000; z += 100) h.add(1000, z, 100, 300);
+        assertFalse(h.hides(500, -50, 100, 80), "before the wall");
+        assertTrue(h.hides(2000, -50, 100, 120), "low behind the wall");
+        assertFalse(h.hides(2000, -50, 100, 900), "higher than the line over the wall");
+        assertFalse(h.hides(-2100, -50, 100, 80), "the other way");
+        assertFalse(h.hides(-50, -50, 100, 80), "under the eye");
+    }
+
+    /** For which parts of the way from a to b one is between lo and hi. */
+    private static double[] over(double a, double b, double lo, double hi) {
+        if (a == b) return a >= lo && a <= hi ? new double[] {0, 1} : new double[] {1, 0};
+        double p = (lo - a) / (b - a), q = (hi - a) / (b - a);
+        return new double[] {Math.min(p, q), Math.max(p, q)};
+    }
+
+    @Test
+    void whatTheHorizonHidesNoLineReaches() {
+        // Columns of ground of random heights; every square called hidden is checked by walking lines to it.
+        int n = 64, c = 100;
+        java.util.Random r = new java.util.Random(7);
+        int hiddenSeen = 0;
+        for (int round = 0; round < 20; round++) {
+            float[][] y = new float[n][n];
+            for (int i = 0; i < n; i++)
+                for (int j = 0; j < n; j++) y[i][j] = 60 + (r.nextInt(9) == 0 ? r.nextInt(500) : r.nextInt(30)) + (i / 8 % 3 == 1 ? 200 : 0);
+            double ex = 40 + r.nextInt(600), ez = 3000 + r.nextInt(400), ey = 70 + r.nextInt(400);
+            Horizon h = new Horizon(ex, ey, ez, 0, 0);
+            java.util.List<int[]> order = new java.util.ArrayList<>();
+            for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) order.add(new int[] {i, j});
+            order.sort(java.util.Comparator.comparingDouble(a -> Math.hypot(
+                    Math.max(0, Math.max(a[0] * c - ex, ex - a[0] * c - c)), Math.max(0, Math.max(a[1] * c - ez, ez - a[1] * c - c)))));
+            for (int[] a : order) {
+                boolean hidden = h.hides(a[0] * c, a[1] * c, c, y[a[0]][a[1]]);
+                h.add(a[0] * c, a[1] * c, c, y[a[0]][a[1]]);
+                if (!hidden) continue;
+                hiddenSeen++;
+                for (int s = 0; s < 12; s++) {
+                    double tx = (a[0] + r.nextDouble()) * c, tz = (a[1] + r.nextDouble()) * c, ty = y[a[0]][a[1]];
+                    // Exactly: for every column the part of the line over it, and its lowest point there.
+                    boolean stopped = false;
+                    for (int i = 0; i < n && !stopped; i++) {
+                        for (int j = 0; j < n && !stopped; j++) {
+                            if (i == a[0] && j == a[1]) continue;
+                            double[] x = over(ex, tx, i * c, i * c + c), z = over(ez, tz, j * c, j * c + c);
+                            double from = Math.max(0, Math.max(x[0], z[0])), to = Math.min(1, Math.min(x[1], z[1]));
+                            if (from < to) stopped = Math.min(ey + (ty - ey) * from, ey + (ty - ey) * to) <= y[i][j];
+                        }
+                    }
+                    assertTrue(stopped, "a line reaches a square called hidden, round " + round);
+                }
+            }
+        }
+        assertTrue(hiddenSeen > 100, "nothing was hidden: " + hiddenSeen);
     }
 
     @Test
