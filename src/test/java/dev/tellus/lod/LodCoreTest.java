@@ -124,6 +124,11 @@ class LodCoreTest {
         AutoQuality full = new AutoQuality();
         for (int i = 0; i < 200; i++) full.update(0.5, 120, 260, 700, limit);
         assertEquals(AutoQuality.START, full.detail());
+        AutoQuality roomy = new AutoQuality();
+        roomy.begin(1536);
+        assertEquals(AutoQuality.SHARP_START, roomy.detail());
+        roomy.begin(640);
+        assertEquals(AutoQuality.START, roomy.detail());
         assertEquals(1, AutoQuality.forScreen(400));
         assertEquals(1.6, AutoQuality.forScreen(3000));
         assertEquals(2048, AutoQuality.budget(8192, 2048));

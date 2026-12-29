@@ -213,6 +213,7 @@ public final class LodClient {
         if (autoBudget == 0) {
             videoMb = videoMemory();
             autoBudget = AutoQuality.budget(videoMb, Runtime.getRuntime().maxMemory() >> 20);
+            QUALITY.begin(autoBudget);
         }
         long limit = (long) (auto ? autoBudget : LodConfig.MEMORY.get()) << 20;
         // (More pixels on the screen, finer land: a block of it stays about as large to the eye.)

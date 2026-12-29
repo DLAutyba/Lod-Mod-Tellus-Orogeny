@@ -5,12 +5,14 @@ package dev.tellus.lod.core;
  * It changes by small steps and rarely, so that the land does not keep being made anew.
  */
 public final class AutoQuality {
-    public static final double LEAST = 2.0, START = 2.5, MOST = 8.0;
+    public static final double LEAST = 2.0, START = 2.5, SHARP_START = 4.0, MOST = 8.0;
+    /** The most a large screen adds, see {@link #forScreen}. */
+    public static final double MOST_FOR_SCREEN = 1.6;
     /** How many pixels high the picture is that the sharpness is meant for: 1080 of a screen at the usual field of view. */
     private static final double FOCAL = 771;
-    private static final double STEP = 0.25;
+    private static final double STEP = 0.5;
     /** Seconds between two changes: time for the last one to show what it costs. */
-    private static final double PAUSE = 6;
+    private static final double PAUSE = 4;
 
     private double detail = START, since;
 
@@ -19,7 +21,7 @@ public final class AutoQuality {
      * {@code focal} is how many pixels a thing one block wide covers one block away, without any zoom.
      */
     public static double forScreen(double focal) {
-        return Math.max(1, Math.min(1.6, focal / FOCAL));
+        return Math.max(1, Math.min(MOST_FOR_SCREEN, focal / FOCAL));
     }
 
     /** The memory for squares on the video card, in MB, from what the machine has; 0 where that is not known. */
@@ -27,6 +29,12 @@ public final class AutoQuality {
         if (videoMb > 0) return (int) Math.max(256, Math.min(2048, videoMb / 4));
         // (Not told: often a phone or a built-in chip, where this comes out of the same memory as all else.)
         return (int) Math.max(256, Math.min(640, heapMb / 4));
+    }
+
+    /** Where there is much video memory, sharp from the beginning; else from the middle, and finer only as it goes well. */
+    public void begin(int budgetMb) {
+        detail = budgetMb >= 1024 ? SHARP_START : START;
+        since = 0;
     }
 
     public double detail() {

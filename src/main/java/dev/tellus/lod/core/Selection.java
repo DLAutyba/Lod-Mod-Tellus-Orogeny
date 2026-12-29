@@ -53,7 +53,7 @@ public final class Selection {
         double sharp = detail.applyAsDouble(key);
         // Far off along the ground the land is a few rows of pixels deep and pale with air, while its squares cost
         // the most by far: they are split less. (Not through a zoom, nor seen from high above.)
-        if (sharp <= AutoQuality.MOST && key.size() >= FAR_SIZE && flat > 4 * above) sharp *= FAR_PART;
+        if (sharp <= AutoQuality.MOST * AutoQuality.MOST_FOR_SCREEN && key.size() >= FAR_SIZE && flat > 4 * above) sharp *= FAR_PART;
         if (key.level() > 0 && distance < sharp * key.size()) {
             int mark = draw.size();
             boolean all = true;

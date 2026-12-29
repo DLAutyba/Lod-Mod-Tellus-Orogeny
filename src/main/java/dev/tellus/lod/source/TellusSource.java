@@ -270,7 +270,7 @@ public final class TellusSource implements TerrainSource {
                 int x = Math.floorDiv(gx * room + (roll >>> 3 & 3), cell) * cell, z = Math.floorDiv(gz * room + (roll >>> 5 & 3), cell) * cell;
                 if (x < key.minX() || z < key.minZ() || x >= key.minX() + size || z >= key.minZ() + size) continue;
                 int at = ((z - key.minZ()) / cell + 1) * w + (x - key.minX()) / cell + 1;
-                if (cell <= TerrainSource.BLOCK_CELL) {
+                if (grid.mat()[at] != 0) {
                     int ground = Materials.top(grid.mat()[at]) - 1;
                     if (ground != Surface.GRASS && ground != Surface.PODZOL && ground != Surface.COARSE && ground != Surface.SNOW
                             && ground != Surface.DIRT && ground != Surface.MOSS && ground != Surface.MUD) continue;
