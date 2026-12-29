@@ -257,6 +257,7 @@ public final class LodClient {
         RenderSystem.disableBlend();
         RenderSystem.disableCull();
         drawn = 0;
+        mc.gameRenderer.lightTexture().turnOnLightLayer();
         // Under water, in lava or snow one sees a few blocks: the far land would show through them. It is still prepared.
         boolean submerged = event.getCamera().getFluidInCamera() != FogType.NONE;
         // From near to far, so that what stands in front can hide what is behind it. Hidden squares are only not
@@ -287,6 +288,7 @@ public final class LodClient {
             drawn++;
         }
         VertexBuffer.unbind();
+        mc.gameRenderer.lightTexture().turnOffLightLayer();
         RenderSystem.enableCull();
         // The chunks of the game come over all of it, whatever their depth.
         RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
