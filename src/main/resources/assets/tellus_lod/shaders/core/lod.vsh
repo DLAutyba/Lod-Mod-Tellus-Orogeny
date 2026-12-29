@@ -12,6 +12,7 @@ uniform vec3 LodRange;
 uniform float LodCurve;
 
 out vec4 vertexColor;
+out vec3 bare;
 out vec2 sprite;
 out vec3 place;
 out float flatDistance;
@@ -33,5 +34,7 @@ void main() {
     depthW = 1.0 + gl_Position.w;
     gl_Position.z = 0.0;
     // The light of the game for land under the open sky: night, storms, lightning and night vision, as its own blocks.
-    vertexColor = vec4(Color.rgb * texture(Sampler2, vec2(0.5 / 16.0, 15.0 / 16.0)).rgb, Color.a);
+    vec3 light = texture(Sampler2, vec2(0.5 / 16.0, 15.0 / 16.0)).rgb;
+    vertexColor = vec4(Color.rgb * light, 1.0);
+    bare = Color.a * light; // (of use on the sides of grass alone)
 }

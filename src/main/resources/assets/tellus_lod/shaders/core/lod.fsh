@@ -2,11 +2,13 @@
 
 uniform sampler2D Sampler0;
 uniform vec2 LodSprite;
+uniform vec4 LodGrass;
 uniform vec3 LodRange;
 uniform vec4 LodFogColor;
 uniform vec2 LodHaze;
 
 in vec4 vertexColor;
+in vec3 bare;
 in vec2 sprite;
 in vec3 place;
 in float flatDistance;
@@ -30,6 +32,10 @@ void main() {
         vec4 texel = textureGrad(Sampler0, sprite + fract(p) * LodSprite, dFdx(p) * LodSprite, dFdy(p) * LodSprite);
         // (Holes in leaves look into the shade of the crown.)
         colour *= texel.a < 0.5 ? vertexColor.rgb * 0.6 : texel.rgb;
+        if (all(lessThan(abs(sprite - LodGrass.xy), vec2(0.00001)))) {
+            vec4 fringe = textureGrad(Sampler0, LodGrass.zw + fract(p) * LodSprite, dFdx(p) * LodSprite, dFdy(p) * LodSprite);
+            colour = mix(bare * texel.rgb, vertexColor.rgb * fringe.rgb, fringe.a);
+        }
     }
     fragColor = vec4(mix(colour, LodFogColor.rgb, max(fog, air)), 1.0);
 }

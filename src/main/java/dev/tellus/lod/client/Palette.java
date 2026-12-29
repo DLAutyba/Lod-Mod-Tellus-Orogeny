@@ -13,6 +13,8 @@ final class Palette {
     private static final String[] NAMES = names();
 
     private final float[] u = new float[Materials.COUNT], v = new float[Materials.COUNT];
+    /** The corners of the side of grass and of the fringe over it. */
+    final float grassU, grassV, fringeU, fringeV;
     /** The size of one picture on the sheet. */
     final float width, height;
 
@@ -47,6 +49,11 @@ final class Palette {
                 h = s.getV1() - s.getV0();
             }
         }
+        TextureAtlasSprite fringe = atlas.getSprite(ResourceLocation.withDefaultNamespace("block/grass_block_side_overlay"));
+        fringeU = fringe.getU0();
+        fringeV = fringe.getV0();
+        grassU = u[Materials.GRASS_SIDE];
+        grassV = v[Materials.GRASS_SIDE];
         width = w;
         height = h;
     }

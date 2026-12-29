@@ -7,6 +7,7 @@ import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.tellus.lod.TellusLod;
+import dev.tellus.lod.core.Materials;
 import dev.tellus.lod.core.Selection;
 import dev.tellus.lod.core.TerrainSource;
 import dev.tellus.lod.core.TileCache;
@@ -107,6 +108,10 @@ final class TileStore implements AutoCloseable {
         return palette.height;
     }
 
+    Palette palette() {
+        return palette;
+    }
+
     boolean has(TileKey key) {
         return tiles.containsKey(key);
     }
@@ -191,7 +196,7 @@ final class TileStore implements AutoCloseable {
                 int material = m.mat()[v] & 255;
                 builder.addVertex(p[v * 3], p[v * 3 + 1], p[v * 3 + 2])
                         .setUv(palette.u(material), palette.v(material))
-                        .setColor(0xFF000000 | m.rgb()[v]);
+                        .setColor(material == Materials.GRASS_SIDE ? m.rgb()[v] : 0xFF000000 | m.rgb()[v]);
             }
             MeshData data = builder.buildOrThrow();
             VertexBuffer buffer = new VertexBuffer(VertexBuffer.Usage.STATIC);

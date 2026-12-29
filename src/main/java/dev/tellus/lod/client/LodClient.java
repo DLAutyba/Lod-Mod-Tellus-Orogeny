@@ -287,6 +287,8 @@ public final class LodClient {
         sheet.setBlurMipmap(false, mc.options.mipmapLevels().get() > 0);
         RenderSystem.setShaderTexture(0, sheet.getId());
         shader.safeGetUniform("LodSprite").set(tiles.spriteWidth(), tiles.spriteHeight());
+        Palette p = tiles.palette();
+        shader.safeGetUniform("LodGrass").set(p.grassU, p.grassV, p.fringeU, p.fringeV);
         RenderSystem.enableDepthTest();
         RenderSystem.depthFunc(GL11.GL_LEQUAL);
         RenderSystem.depthMask(true);
