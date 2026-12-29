@@ -69,6 +69,17 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
             }
         }
         tops(b, heights, tops, mats, cell);
+        // Grass and flowers, only where a cell is hardly more than a block: farther out they are smaller than a pixel.
+        if (cell <= 2) {
+            for (int j = 0; j < n; j++) {
+                for (int i = 0; i < n; i++) {
+                    int at = (j + 1) * w + i + 1, plant = Materials.plant(blocks[at]);
+                    if (plant == Materials.NONE) continue;
+                    b.plant(i * cell, y[at], j * cell, base[at] & 0xFFFFFF, plant);
+                    max = Math.max(max, y[at] + 2);
+                }
+            }
+        }
         float[] floors = new float[PIECES * PIECES];
         java.util.Arrays.fill(floors, Float.MAX_VALUE);
         for (int j = 0; j < n; j++) {
@@ -178,6 +189,18 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
             add(bx, by, bz, colour, block);
             add(cx, cy, cz, colour, block);
             add(dx, dy, dz, colour, block);
+        }
+
+        /** Two crossed faces on the block at x, y, z. */
+        void plant(float x, float y, float z, int grass, int plant) {
+            boolean tall = plant == Materials.TALL_GRASS || plant == Materials.LARGE_FERN;
+            // (Flowers and dead bushes have colours of their own.)
+            int colour = plant >= Materials.DEAD_BUSH ? 0xFFFFFF : grass;
+            for (int level = 0; level <= (tall ? 1 : 0); level++) {
+                float from = y + level, to = from + 1, a = 0.002f, c = 0.998f;
+                quad(x + a, to, z + a, x + a, from, z + a, x + c, from, z + c, x + c, to, z + c, colour, plant + level);
+                quad(x + a, to, z + c, x + a, from, z + c, x + c, from, z + a, x + c, to, z + a, colour, plant + level);
+            }
         }
 
         void skirt(float x0, float z0, float x1, float z1, float top, float depth, int colour, int block, double light) {

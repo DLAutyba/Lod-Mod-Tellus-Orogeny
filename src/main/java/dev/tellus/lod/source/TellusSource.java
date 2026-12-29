@@ -99,7 +99,7 @@ public final class TellusSource implements TerrainSource {
             throw new IllegalStateException(e);
         }
         // (The last part is changed when this mod reads the land differently, so that what is kept is made anew.)
-        return level.getSeed() + "|" + generator.settings() + "|" + algorithm + "|5";
+        return level.getSeed() + "|" + generator.settings() + "|" + algorithm + "|6";
     }
 
     private static boolean same(TerrainEngine a, TerrainEngine b) {
@@ -258,6 +258,43 @@ public final class TellusSource implements TerrainSource {
         }
         rgb[at] = grass ? tint[0] : 0xFFFFFF;
         mat[at] = Materials.cell(top + 1, under + 1);
+        int plant = cell <= 2 ? plant(Biomes.name(biome), top, x, z) : Materials.NONE;
+        // (On coarse earth and podzol the cell's colour is white, and their grass is left a shade paler.)
+        if (plant != Materials.NONE) mat[at] = Materials.planted(mat[at], plant);
+    }
+
+    /**
+     * What grows on a block: as often as was counted in worlds the game made, though not at the very same places.
+     * Shares are in thousandths.
+     */
+    private static int plant(String biome, int top, int x, int z) {
+        int roll = scatter(x * 7 + 3, z * 13 + 5) >>> 4 & 1023;
+        if (top == Surface.SAND || top == Surface.RED_SAND) {
+            return biome.contains("desert") && roll < 5 ? Materials.DEAD_BUSH : Materials.NONE;
+        }
+        if (top != Surface.GRASS && top != Surface.PODZOL && top != Surface.COARSE) return Materials.NONE;
+        if (biome.contains("taiga") || biome.contains("montane")) {
+            return share(roll, Materials.FERN, 205, Materials.SHORT_GRASS, 70, Materials.LARGE_FERN, 55);
+        }
+        if (biome.contains("semi_desert")) return share(roll, Materials.SHORT_GRASS, 560, Materials.OXEYE_DAISY, 20, Materials.CORNFLOWER, 17);
+        if (biome.contains("meadow")) {
+            return share(roll, Materials.SHORT_GRASS, 245, Materials.TALL_GRASS, 135, Materials.POPPY, 20, Materials.CORNFLOWER, 7, Materials.DANDELION, 4);
+        }
+        if (biome.contains("plains") || biome.contains("steppe") || biome.contains("savanna")) {
+            return share(roll, Materials.SHORT_GRASS, 260, Materials.TALL_GRASS, 40, Materials.POPPY, 15, Materials.CORNFLOWER, 8, Materials.OXEYE_DAISY, 5, Materials.DANDELION, 5);
+        }
+        if (biome.contains("desert") || biome.contains("badlands")) return Materials.NONE;
+        return share(roll, Materials.SHORT_GRASS, 90);
+    }
+
+    /** One of pairs of a plant and its share of a thousand, by a roll of 0..1023. */
+    private static int share(int roll, int... pairs) {
+        int upTo = 0;
+        for (int i = 0; i < pairs.length; i += 2) {
+            upTo += pairs[i + 1] * 1024 / 1000;
+            if (roll < upTo) return pairs[i];
+        }
+        return Materials.NONE;
     }
 
     private void read(TerrainEngine engine, TerrainEngine.Column c, int x, int z, int cell, boolean draft, Point out) {

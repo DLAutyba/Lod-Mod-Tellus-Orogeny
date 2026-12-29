@@ -26,10 +26,14 @@ void main() {
     if (sprite.x >= 0.0) {
         // Which way the face looks tells which two of the three run across its picture.
         vec3 n = abs(cross(dFdx(place), dFdy(place)));
-        vec2 p = n.y > max(n.x, n.z) ? place.xz : n.x > n.z ? vec2(place.z, -place.y) : vec2(place.x, -place.y);
+        // (A plant is two faces from corner to corner: along both, x runs across the picture.)
+        bool plant = sprite.x >= 1.5;
+        vec2 corner = plant ? sprite - vec2(2.0, 0.0) : sprite;
+        vec2 p = plant ? vec2(place.x, -place.y) : n.y > max(n.x, n.z) ? place.xz : n.x > n.z ? vec2(place.z, -place.y) : vec2(place.x, -place.y);
         // (The slopes are of the unbroken coordinate: far off a small copy of the picture is taken, down to its one
         // mean colour, and there is no line where one block ends and the next begins.)
-        vec4 texel = textureGrad(Sampler0, sprite + fract(p) * LodSprite, dFdx(p) * LodSprite, dFdy(p) * LodSprite);
+        vec4 texel = textureGrad(Sampler0, corner + fract(p) * LodSprite, dFdx(p) * LodSprite, dFdy(p) * LodSprite);
+        if (plant && texel.a < 0.5) discard;
         // (Holes in leaves look into the shade of the crown.)
         colour *= texel.a < 0.5 ? vertexColor.rgb * 0.6 : texel.rgb;
         if (all(lessThan(abs(sprite - LodGrass.xy), vec2(0.00001)))) {

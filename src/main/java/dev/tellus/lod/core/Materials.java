@@ -6,12 +6,24 @@ package dev.tellus.lod.core;
  */
 public final class Materials {
     public static final int NONE = 0, OAK_LEAVES = 40, SPRUCE_LEAVES = 41, BIRCH_LEAVES = 42, WATER = 43,
-            GRASS_SIDE = 44, SANDSTONE_SIDE = 45, PODZOL_SIDE = 46, COUNT = 47;
+            GRASS_SIDE = 44, SANDSTONE_SIDE = 45, PODZOL_SIDE = 46;
+    /** Plants: crosses of two pictures with holes. The tall ones are two, one over the other. */
+    public static final int SHORT_GRASS = 47, FERN = 48, TALL_GRASS = 49, TALL_GRASS_TOP = 50, LARGE_FERN = 51,
+            LARGE_FERN_TOP = 52, DEAD_BUSH = 53, POPPY = 54, CORNFLOWER = 55, OXEYE_DAISY = 56, DANDELION = 57, COUNT = 58;
 
     private Materials() {}
 
     public static int cell(int top, int under) {
         return top | under << 8;
+    }
+
+    /** A cell with a plant on it. */
+    public static int planted(int cell, int plant) {
+        return cell | plant << 16;
+    }
+
+    public static int plant(int cell) {
+        return cell >>> 16 & 255;
     }
 
     public static int top(int cell) {
