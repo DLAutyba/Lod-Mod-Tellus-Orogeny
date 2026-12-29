@@ -83,7 +83,13 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
         TileGrid.Trees trees = grid.trees();
         for (int t = 0; t < trees.count; t++) {
             int i = t * TileGrid.Trees.EACH;
-            max = Math.max(max, b.tree(source.tree(trees.at[i + 3]), trees.at[i], trees.at[i + 2], trees.at[i + 1], trees.at[i + 4]));
+            int x = trees.at[i], z = trees.at[i + 1], foot = trees.at[i + 2], tree = trees.at[i + 3], colour = trees.at[i + 4];
+            if (cell <= TerrainSource.SHAPE_CELL) {
+                max = Math.max(max, b.tree(source.tree(tree), x, foot, z, colour));
+            } else {
+                float[] crown = source.crown(tree);
+                if (crown != null) max = Math.max(max, b.outline(crown, x, foot, z, colour, cell, tree));
+            }
         }
         float[] floors = new float[PIECES * PIECES];
         java.util.Arrays.fill(floors, Float.MAX_VALUE);
@@ -194,6 +200,53 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
             add(bx, by, bz, colour, block);
             add(cx, cy, cz, colour, block);
             add(dx, dy, dz, colour, block);
+        }
+
+        /**
+         * A tree seen from afar: a short trunk and a crown of the outline of the real one, pointed or round, in place
+         * of the square column it was. Returns the height of its top.
+         */
+        float outline(float[] crown, int x, int y, int z, int colour, int cell, int tree) {
+            // (Where trees stand farther apart than in a wood, each takes more room, so that the wood stays closed.)
+            float wide = cell > 4 ? 1.35f : 1.1f;
+            float cx = x + 0.5f, cz = z + 0.5f, from = y + crown[0], to = y + crown[1], high = to - from, r = crown[2] * wide;
+            boolean pointed = crown[3] > 0;
+            int log = pointed ? Materials.SPRUCE_LOG : Materials.OAK_LOG;
+            // (Down into the ground: between far points the ground may lie lower than the foot.)
+            float deep = y - cell / 2f;
+            wall(cx + 0.5f, cz - 0.5f, cx + 0.5f, cz + 0.5f, from + 1, deep, shade(0xFFFFFF, 0.62), log);
+            wall(cx - 0.5f, cz + 0.5f, cx - 0.5f, cz - 0.5f, from + 1, deep, shade(0xFFFFFF, 0.62), log);
+            wall(cx + 0.5f, cz + 0.5f, cx - 0.5f, cz + 0.5f, from + 1, deep, shade(0xFFFFFF, 0.8), log);
+            wall(cx - 0.5f, cz - 0.5f, cx + 0.5f, cz - 0.5f, from + 1, deep, shade(0xFFFFFF, 0.8), log);
+            int leaf = pointed ? Materials.SPRUCE_LEAVES : Materials.OAK_LEAVES;
+            // (No two quite alike.)
+            colour = shade(colour, 0.86 + 0.14 * ((tree * 0x9E3779B1 >>> 24) / 255.0));
+            int sides = cell > 4 || pointed ? 4 : 8;
+            double turn = (tree * 0x85EBCA6B >>> 24) / 255.0 * Math.PI / 2;
+            if (pointed) {
+                ring(cx, cz, sides, turn, from, r * 1.3f, from + high * 0.6f, r * 0.45f, colour, leaf);
+                ring(cx, cz, sides, turn + Math.PI / 4, from + high * 0.4f, r * 0.95f, to, 0, colour, leaf);
+            } else {
+                ring(cx, cz, sides, turn, from, r * 0.65f, from + high * 0.45f, r * 1.15f, shade(colour, 0.82), leaf);
+                ring(cx, cz, sides, turn, from + high * 0.45f, r * 1.15f, from + high * 0.85f, r * 0.75f, colour, leaf);
+                ring(cx, cz, sides, turn, from + high * 0.85f, r * 0.75f, to, 0, colour, leaf);
+            }
+            return to;
+        }
+
+        /** The faces between a ring of the given radius at the height "low" and one at "high". */
+        private void ring(float cx, float cz, int sides, double turn, float low, float wide, float high, float narrow,
+                          int colour, int block) {
+            for (int i = 0; i < sides; i++) {
+                double a = turn + 2 * Math.PI * i / sides, c = turn + 2 * Math.PI * (i + 1) / sides;
+                float ax = (float) Math.cos(a), az = (float) Math.sin(a), bx = (float) Math.cos(c), bz = (float) Math.sin(c);
+                // (Lighter toward the south and north, as the sides of blocks are; lighter the flatter the face.)
+                double mid = (a + c) / 2, side = 0.62 + 0.18 * Math.abs(Math.sin(mid));
+                double flat = Math.max(0, Math.min(1, (wide - narrow) / Math.max(0.001, high - low)));
+                quad(cx + ax * wide, low, cz + az * wide, cx + ax * narrow, high, cz + az * narrow,
+                        cx + bx * narrow, high, cz + bz * narrow, cx + bx * wide, low, cz + bz * wide,
+                        shade(colour, side + (1 - side) * flat), block);
+            }
         }
 
         /**

@@ -100,7 +100,7 @@ public final class TellusSource implements TerrainSource {
             throw new IllegalStateException(e);
         }
         // (The last part is changed when this mod reads the land differently, so that what is kept is made anew.)
-        return level.getSeed() + "|" + generator.settings() + "|" + algorithm + "|7";
+        return level.getSeed() + "|" + generator.settings() + "|" + algorithm + "|9";
     }
 
     private static boolean same(TerrainEngine a, TerrainEngine b) {
@@ -121,6 +121,9 @@ public final class TellusSource implements TerrainSource {
             private TerrainEngine own;
             private boolean used;
             private boolean draft;
+            /** The biomes of the points just read, in their order: one for one with the grid where trees stand. */
+            private final byte[] biomes = new byte[TileGrid.WIDTH * TileGrid.WIDTH];
+            private int read;
             /** What {@link Surface} wants to know of the points of a grid close by, in the order they were read. */
             private Raw raw;
 
@@ -131,6 +134,7 @@ public final class TellusSource implements TerrainSource {
 
             @Override
             public void read(int x, int z, int cell, Point out) {
+                out.biome = -1;
                 if (cell >= OWN_CELL && another != null) {
                     if (own == null) own = another.get();
                     used = true;
@@ -141,6 +145,22 @@ public final class TellusSource implements TerrainSource {
                         if (raw == null) raw = new Raw();
                         raw.add(c, engine.biome(x, z, c)); // (also sets the country the block is chosen by)
                     }
+                }
+                if (!draft && cell <= TerrainSource.TREE_CELL && read < biomes.length) biomes[read++] = (byte) Math.max(0, out.biome);
+            }
+
+            @Override
+            public float[] crown(int tree) {
+                return crownOf(tree);
+            }
+
+            @Override
+            public void trees(TileKey key, TileGrid grid) {
+                if (read != grid.y().length) return;
+                try {
+                    TellusSource.this.trees(biomes, key, grid);
+                } catch (LinkageError e) {
+                    TellusLod.LOGGER.warn("The trees of this version of Tellus Orogeny are of another kind; none are drawn", e);
                 }
             }
 
@@ -164,6 +184,7 @@ public final class TellusSource implements TerrainSource {
             public void done() {
                 if (used) own.release();
                 if (raw != null) raw.size = 0;
+                read = 0;
                 used = false;
             }
         };
@@ -231,31 +252,33 @@ public final class TellusSource implements TerrainSource {
                 block(res, raw.biome[at] & 255, x, z, cell, at, y, rgb, mat);
             }
         }
-        if (cell <= TREE_CELL) trees(raw, key, grid);
     }
 
-    /** Up to this spacing trees are drawn block by block, in the shapes of Tellus. */
-    private static final int TREE_CELL = 2;
     /** One tree at most to a square of this many blocks. */
-    private static final int TREE_ROOM = 6;
+    private static final int TREE_ROOM = 5;
 
     /**
      * Trees of the shapes of Tellus, as many as the biome has of them. Where exactly the game grows its own is not known
      * before the chunk is made, so they stand at places of their own.
      */
-    private void trees(Raw raw, TileKey key, TileGrid grid) {
-        int size = key.size(), cell = key.cell(), w = TileGrid.WIDTH;
-        for (int gz = Math.floorDiv(key.minZ(), TREE_ROOM); gz * TREE_ROOM < key.minZ() + size; gz++) {
-            for (int gx = Math.floorDiv(key.minX(), TREE_ROOM); gx * TREE_ROOM < key.minX() + size; gx++) {
+    private void trees(byte[] biomes, TileKey key, TileGrid grid) {
+        int size = key.size(), cell = key.cell(), w = TileGrid.WIDTH, room = Math.max(TREE_ROOM, cell);
+        for (int gz = Math.floorDiv(key.minZ(), room); gz * room < key.minZ() + size; gz++) {
+            for (int gx = Math.floorDiv(key.minX(), room); gx * room < key.minX() + size; gx++) {
                 int roll = scatter(gx * 31 + 11, gz * 17 + 7);
                 // (Snapped to a point of the grid, so that the foot stands on the ground drawn there.)
-                int x = Math.floorDiv(gx * TREE_ROOM + (roll >>> 3 & 3), cell) * cell, z = Math.floorDiv(gz * TREE_ROOM + (roll >>> 5 & 3), cell) * cell;
+                int x = Math.floorDiv(gx * room + (roll >>> 3 & 3), cell) * cell, z = Math.floorDiv(gz * room + (roll >>> 5 & 3), cell) * cell;
                 if (x < key.minX() || z < key.minZ() || x >= key.minX() + size || z >= key.minZ() + size) continue;
                 int at = ((z - key.minZ()) / cell + 1) * w + (x - key.minX()) / cell + 1;
-                int ground = Materials.top(grid.mat()[at]) - 1;
-                if (ground != Surface.GRASS && ground != Surface.PODZOL && ground != Surface.COARSE && ground != Surface.SNOW
-                        && ground != Surface.DIRT && ground != Surface.MOSS && ground != Surface.MUD) continue;
-                int biome = raw.biome[at] & 255;
+                if (cell <= TerrainSource.BLOCK_CELL) {
+                    int ground = Materials.top(grid.mat()[at]) - 1;
+                    if (ground != Surface.GRASS && ground != Surface.PODZOL && ground != Surface.COARSE && ground != Surface.SNOW
+                            && ground != Surface.DIRT && ground != Surface.MOSS && ground != Surface.MUD) continue;
+                } else if ((grid.rgb()[at] & TerrainSource.WATER) != 0
+                        || Math.max(Math.abs(grid.y()[at + 1] - grid.y()[at - 1]), Math.abs(grid.y()[at + w] - grid.y()[at - w])) > 2.5f * cell) {
+                    continue; // (not on water nor on a cliff, told by the steepness: the blocks are not known this far)
+                }
+                int biome = biomes[at] & 255;
                 if (Biomes.isRiver(biome) || (roll >>> 8 & 127) >= MapColors.trees(biome) * 127 / 100) continue;
                 TreeShapes.Kind kind = kind(Biomes.name(biome), roll >>> 16 & 15);
                 int age = new int[] {0, 1, 1, 2, 2, 2, 2, 3}[roll >>> 20 & 7];
@@ -284,6 +307,24 @@ public final class TellusSource implements TerrainSource {
         if (biome.contains("swamp") || biome.contains("wet")) return roll < 8 ? TreeShapes.Kind.WILLOW : TreeShapes.Kind.OAK;
         if (biome.contains("plains") || biome.contains("meadow") || biome.contains("steppe")) return TreeShapes.Kind.OLD_OAK;
         return roll < 4 ? TreeShapes.Kind.BIRCH : TreeShapes.Kind.OAK;
+    }
+
+    /** The outline of one of the trees of {@link #trees}, from the leaves of its shape; null without leaves. */
+    static float[] crownOf(int tree) {
+        TreeShapes.Kind kind = TreeShapes.Kind.values()[tree / 4 / TreeShapes.SHAPES / TreeShapes.AGES];
+        byte[] leaves = TreeShapes.get(kind, tree / 4 / TreeShapes.SHAPES % TreeShapes.AGES, tree / 4 % TreeShapes.SHAPES).leaves();
+        if (leaves.length == 0) return null;
+        int low = 127, high = 0;
+        double reach = 0;
+        for (int k = 0; k < leaves.length; k += 4) {
+            low = Math.min(low, leaves[k + 1]);
+            high = Math.max(high, leaves[k + 1] + 1);
+            reach += Math.max(Math.abs(leaves[k]), Math.abs(leaves[k + 2]));
+        }
+        // (By the mean distance of the leaves, not the farthest: one long bough does not make the whole crown wide.)
+        float r = (float) Math.max(1.2, reach / (leaves.length / 4) * 1.5 + 0.5);
+        boolean pointed = kind == TreeShapes.Kind.SPRUCE || kind == TreeShapes.Kind.PINE || kind == TreeShapes.Kind.CROOKED_PINE;
+        return new float[] {low, high, r, pointed ? 1 : 0};
     }
 
     /** The blocks of one of the trees of {@link #trees}; its shape and which way it is turned are in the number. */
@@ -343,7 +384,7 @@ public final class TellusSource implements TerrainSource {
         int trees = Biomes.isRiver(biome) ? 0 : MapColors.trees(biome);
         int h = scatter(x & ~3, z & ~3), inX = x & 3, inZ = z & 3;
         boolean corner = cell < 4 && (inX == 0 || inX + cell >= 4) && (inZ == 0 || inZ + cell >= 4);
-        if (cell > TREE_CELL && !corner && trees > 0 && (h & 127) < trees * 127 / 100) {
+        if (cell > TerrainSource.TREE_CELL && !corner && trees > 0 && (h & 127) < trees * 127 / 100) {
             String name = Biomes.name(biome);
             int leaves = name.contains("taiga") || name.contains("grove") ? Materials.SPRUCE_LEAVES
                     : name.contains("birch") ? Materials.BIRCH_LEAVES : Materials.OAK_LEAVES;
@@ -419,8 +460,9 @@ public final class TellusSource implements TerrainSource {
                 return;
             }
             int biome = engine.biome(x, z, c);
+            out.biome = biome;
             if (ground < EngineSettings.SEA_LEVEL - 1) out.rgb = 0x8E8E8A;
-            else land(x, z, cell, biome, ground, out);
+            else land(x, z, cell, biome, ground, !draft && cell <= TerrainSource.TREE_CELL, out);
         }
     }
 
@@ -428,9 +470,11 @@ public final class TellusSource implements TerrainSource {
      * Ground with its woods. Where points are close, single crowns stand up (not where the game will grow its trees,
      * but as many of them); farther off the whole wood lifts the ground a little and colours it.
      */
-    private static void land(int x, int z, int cell, int biome, int ground, Point out) {
+    private static void land(int x, int z, int cell, int biome, int ground, boolean treesApart, Point out) {
         int trees = Biomes.isRiver(biome) ? 0 : MapColors.trees(biome);
-        if (cell <= CROWN_CELL && trees > 0) {
+        // (Where the trees are put up one by one, the ground under them stays the ground.)
+        if (treesApart) out.rgb = MapColors.ground(biome);
+        else if (cell <= CROWN_CELL && trees > 0) {
             // One crown to four by four blocks, at the same places at every spacing; finer points also round it off.
             int h = scatter(x & ~3, z & ~3), inX = x & 3, inZ = z & 3;
             boolean corner = cell < 4 && (inX == 0 || inX + cell >= 4) && (inZ == 0 || inZ + cell >= 4);

@@ -6,6 +6,7 @@ uniform vec4 LodGrass;
 uniform vec3 LodRange;
 uniform vec4 LodFogColor;
 uniform vec2 LodHaze;
+uniform float LodRich;
 
 in vec4 vertexColor;
 in vec3 bare;
@@ -41,5 +42,8 @@ void main() {
             colour = mix(bare * texel.rgb, vertexColor.rgb * fringe.rgb, fringe.a);
         }
     }
+    // Far land in richer colours; by the chunks as the game has them, so that no seam shows.
+    float rich = mix(1.0, LodRich, smoothstep(LodRange.x, 2.0 * LodRange.x + 64.0, flatDistance));
+    colour = clamp(mix(vec3(dot(colour, vec3(0.299, 0.587, 0.114))), colour, rich), 0.0, 1.0);
     fragColor = vec4(mix(colour, LodFogColor.rgb, max(fog, air)), 1.0);
 }

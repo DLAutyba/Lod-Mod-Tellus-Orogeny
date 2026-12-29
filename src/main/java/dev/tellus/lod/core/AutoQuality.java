@@ -5,12 +5,22 @@ package dev.tellus.lod.core;
  * It changes by small steps and rarely, so that the land does not keep being made anew.
  */
 public final class AutoQuality {
-    public static final double LEAST = 2.0, START = 2.5, MOST = 6.0;
+    public static final double LEAST = 2.0, START = 2.5, MOST = 8.0;
+    /** How many pixels high the picture is that the sharpness is meant for: 1080 of a screen at the usual field of view. */
+    private static final double FOCAL = 771;
     private static final double STEP = 0.25;
     /** Seconds between two changes: time for the last one to show what it costs. */
     private static final double PAUSE = 6;
 
     private double detail = START, since;
+
+    /**
+     * How much finer the land is made on a screen with more pixels, so that a block of it stays as large in pixels:
+     * {@code focal} is how many pixels a thing one block wide covers one block away, without any zoom.
+     */
+    public static double forScreen(double focal) {
+        return Math.max(1, Math.min(1.6, focal / FOCAL));
+    }
 
     /** The memory for squares on the video card, in MB, from what the machine has; 0 where that is not known. */
     public static int budget(long videoMb, long heapMb) {

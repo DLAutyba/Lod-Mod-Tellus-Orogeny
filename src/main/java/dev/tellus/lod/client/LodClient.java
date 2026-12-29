@@ -215,7 +215,9 @@ public final class LodClient {
             autoBudget = AutoQuality.budget(videoMb, Runtime.getRuntime().maxMemory() >> 20);
         }
         long limit = (long) (auto ? autoBudget : LodConfig.MEMORY.get()) << 20;
-        double detail = auto ? QUALITY.detail() : LodConfig.DETAIL.get(), above = Math.max(0, eye.y - 200);
+        // (More pixels on the screen, finer land: a block of it stays about as large to the eye.)
+        double screenFactor = AutoQuality.forScreen(mc.getMainRenderTarget().height / 2.0 * event.getProjectionMatrix().m11() / zoom);
+        double detail = (auto ? QUALITY.detail() : LodConfig.DETAIL.get()) * screenFactor, above = Math.max(0, eye.y - 200);
         double sharp = SHARPNESS.detail(detail, zoom), aside = zoom > NARROW_ZOOM ? FIRST_DETAIL : detail;
         // A little more than the screen is made fine, so that moving the view does not show coarse edges.
         double margin = OVERSCAN / Math.abs(projection.m00());
@@ -277,6 +279,7 @@ public final class LodClient {
         // (Haze thickens over some tens of kilometres, more slowly seen from high up, where the air is thin.)
         shader.safeGetUniform("LodHaze").set((float) (HAZE_BLOCKS + 2 * above), LodConfig.HAZE.get() / 100f);
         double curve = LodConfig.CURVATURE.get() == 0 ? 0 : 1 / (2000.0 * LodConfig.CURVATURE.get());
+        shader.safeGetUniform("LodRich").set(LodConfig.COLOUR.get() / 100f);
         shader.safeGetUniform("LodCurve").set((float) curve);
 
         var screen = mc.getMainRenderTarget();

@@ -112,18 +112,20 @@ class LodCoreTest {
         AutoQuality q = new AutoQuality();
         long limit = 1000;
         // Fast and with room: up to the finest, one step a pause.
-        for (int i = 0; i < 200; i++) q.update(0.5, 120, 260, 100, limit);
+        for (int i = 0; i < 300; i++) q.update(0.5, 120, 260, 100, limit);
         assertEquals(AutoQuality.MOST, q.detail());
         // Slow: down to the coarsest.
-        for (int i = 0; i < 200; i++) q.update(0.5, 12, 260, 100, limit);
+        for (int i = 0; i < 300; i++) q.update(0.5, 12, 260, 100, limit);
         assertEquals(AutoQuality.LEAST, q.detail());
         // A game limited to 30 frames is not slow at 30.
-        for (int i = 0; i < 200; i++) q.update(0.5, 30, 30, 100, limit);
+        for (int i = 0; i < 300; i++) q.update(0.5, 30, 30, 100, limit);
         assertEquals(AutoQuality.MOST, q.detail());
         // No room: it does not grow into it.
         AutoQuality full = new AutoQuality();
         for (int i = 0; i < 200; i++) full.update(0.5, 120, 260, 700, limit);
         assertEquals(AutoQuality.START, full.detail());
+        assertEquals(1, AutoQuality.forScreen(400));
+        assertEquals(1.6, AutoQuality.forScreen(3000));
         assertEquals(2048, AutoQuality.budget(8192, 2048));
         assertEquals(512, AutoQuality.budget(0, 2048));
     }
@@ -321,6 +323,11 @@ class LodCoreTest {
             assertArrayEquals(java.util.Arrays.copyOf(g.trees().at, g.trees().count * 5), java.util.Arrays.copyOf(back.trees().at, g.trees().count * 5));
             TileMesh m = TileMesh.build(key, g, reader);
             assertTrue(m.maxY() < 900 && m.vertices() < 400_000, "vertices " + m.vertices());
+            for (int level = 2; level <= 3; level++) {
+                TileKey wide = new TileKey(level, x * 9 >> level, x * 4 >> level);
+                TileMesh far = TileMesh.build(wide, TileGrid.sample(wide, reader), reader);
+                assertTrue(far.maxY() < 900 && far.vertices() < 400_000, "vertices " + far.vertices());
+            }
         }
         assertTrue(found > 0);
     }

@@ -74,6 +74,7 @@ public record TileGrid(float[] y, int[] rgb, int[] mat, Trees trees) {
         TileGrid grid = new TileGrid(y, rgb, mat, new Trees());
         // Close by, the very blocks of the game. (The read points are then those of the grid, one for one.)
         if (!draft && cell <= TerrainSource.BLOCK_CELL) source.blocks(key, grid);
+        if (!draft && cell <= TerrainSource.TREE_CELL) source.trees(key, grid);
         source.done();
         return grid;
     }
