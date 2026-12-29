@@ -9,7 +9,10 @@ public final class Materials {
             GRASS_SIDE = 44, SANDSTONE_SIDE = 45, PODZOL_SIDE = 46;
     /** Plants: crosses of two pictures with holes. The tall ones are two, one over the other. */
     public static final int SHORT_GRASS = 47, FERN = 48, TALL_GRASS = 49, TALL_GRASS_TOP = 50, LARGE_FERN = 51,
-            LARGE_FERN_TOP = 52, DEAD_BUSH = 53, POPPY = 54, CORNFLOWER = 55, OXEYE_DAISY = 56, DANDELION = 57, COUNT = 58;
+            LARGE_FERN_TOP = 52, DEAD_BUSH = 53, POPPY = 54, CORNFLOWER = 55, OXEYE_DAISY = 56, DANDELION = 57;
+    /** Of trees. */
+    public static final int ACACIA_LEAVES = 58, DARK_OAK_LEAVES = 59, JUNGLE_LEAVES = 60, CHERRY_LEAVES = 61, OAK_LOG = 62,
+            SPRUCE_LOG = 63, BIRCH_LOG = 64, ACACIA_LOG = 65, DARK_OAK_LOG = 66, JUNGLE_LOG = 67, CHERRY_LOG = 68, COUNT = 69;
 
     private Materials() {}
 

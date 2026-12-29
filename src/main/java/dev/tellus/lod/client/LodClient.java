@@ -83,6 +83,8 @@ public final class LodClient {
     private static long videoMb;
     /** Cells up to this are not asked for where the game's chunks cover all of their square. */
     private static final int COVERED_LEVEL = 2;
+    /** How far a crown may reach over the edge of its square. */
+    private static final int TREE_REACH = 14;
     private static TileStore store;
     private static Level storeLevel;
     private static long frame;
@@ -320,8 +322,8 @@ public final class LodClient {
             }
             // (Bent land lies lower: the box that is looked for reaches down by as much.)
             double nearest = k.distance(eye.x, eye.z), farthest = nearest + k.size() * 1.5;
-            if (!frustum.isVisible(new AABB(k.minX(), t.minY - farthest * farthest * curve, k.minZ(),
-                    k.minX() + k.size(), t.maxY - nearest * nearest * curve, k.minZ() + k.size()))) continue;
+            if (!frustum.isVisible(new AABB(k.minX() - TREE_REACH, t.minY - farthest * farthest * curve, k.minZ() - TREE_REACH,
+                    k.minX() + k.size() + TREE_REACH, t.maxY - nearest * nearest * curve, k.minZ() + k.size() + TREE_REACH))) continue;
             shader.safeGetUniform("TileOffset").set((float) (k.minX() - eye.x), (float) -eye.y, (float) (k.minZ() - eye.z));
             t.buffer.bind();
             t.buffer.drawWithShader(event.getModelViewMatrix(), projection, shader);

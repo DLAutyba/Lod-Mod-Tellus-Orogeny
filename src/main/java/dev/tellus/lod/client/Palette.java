@@ -36,6 +36,9 @@ final class Palette {
         String[] plants = {"short_grass", "fern", "tall_grass_bottom", "tall_grass_top", "large_fern_bottom", "large_fern_top",
                 "dead_bush", "poppy", "cornflower", "oxeye_daisy", "dandelion"};
         System.arraycopy(plants, 0, n, Materials.SHORT_GRASS, plants.length);
+        String[] trees = {"acacia_leaves", "dark_oak_leaves", "jungle_leaves", "cherry_leaves", "oak_log", "spruce_log", "birch_log",
+                "acacia_log", "dark_oak_log", "jungle_log", "cherry_log"};
+        System.arraycopy(trees, 0, n, Materials.ACACIA_LEAVES, trees.length);
         return n;
     }
 
@@ -64,7 +67,7 @@ final class Palette {
     /** The corner of the picture of a material on the sheet; negative for none. */
     float u(int material) {
         // (Pictures with holes are marked by two added, which the shader takes off again.)
-        return material == Materials.NONE ? -1 : material >= Materials.SHORT_GRASS ? u[material] + 2 : u[material];
+        return material == Materials.NONE ? -1 : material >= Materials.SHORT_GRASS && material <= Materials.DANDELION ? u[material] + 2 : u[material];
     }
 
     float v(int material) {

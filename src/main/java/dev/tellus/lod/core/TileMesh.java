@@ -27,10 +27,10 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
     }
 
     public static TileMesh build(TileKey key, TerrainSource.Reader source) {
-        return build(key, TileGrid.sample(key, source));
+        return build(key, TileGrid.sample(key, source), source);
     }
 
-    public static TileMesh build(TileKey key, TileGrid grid) {
+    public static TileMesh build(TileKey key, TileGrid grid, TerrainSource.Reader source) {
         int n = TileKey.QUADS, cell = key.cell(), w = TileGrid.WIDTH;
         float[] y = grid.y();
         int[] base = grid.rgb();
@@ -79,6 +79,11 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
                     max = Math.max(max, y[at] + 2);
                 }
             }
+        }
+        TileGrid.Trees trees = grid.trees();
+        for (int t = 0; t < trees.count; t++) {
+            int i = t * TileGrid.Trees.EACH;
+            max = Math.max(max, b.tree(source.tree(trees.at[i + 3]), trees.at[i], trees.at[i + 2], trees.at[i + 1], trees.at[i + 4]));
         }
         float[] floors = new float[PIECES * PIECES];
         java.util.Arrays.fill(floors, Float.MAX_VALUE);
@@ -189,6 +194,39 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
             add(bx, by, bz, colour, block);
             add(cx, cy, cz, colour, block);
             add(dx, dy, dz, colour, block);
+        }
+
+        /**
+         * A tree with its foot on the block at x, y, z: of every block the faces that no other block of the tree
+         * covers. Returns the height of its top.
+         */
+        float tree(int[] blocks, int x, int y, int z, int colour) {
+            int each = TerrainSource.TREE_BLOCK;
+            java.util.HashSet<Integer> whole = new java.util.HashSet<>(blocks.length);
+            for (int i = 0; i < blocks.length; i += each) {
+                if (blocks[i + 4] == 0) whole.add(spot(blocks[i], blocks[i + 1], blocks[i + 2]));
+            }
+            float top = y;
+            for (int i = 0; i < blocks.length; i += each) {
+                int dx = blocks[i], dy = blocks[i + 1], dz = blocks[i + 2], material = blocks[i + 3];
+                float in = blocks[i + 4] / 16f;
+                float x0 = x + dx + in, x1 = x + dx + 1 - in, y0 = y + dy, y1 = y + dy + 1, z0 = z + dz + in, z1 = z + dz + 1 - in;
+                // (Logs have the colours of their pictures; leaves are grey in them.)
+                int c = material >= Materials.OAK_LOG || material == Materials.CHERRY_LEAVES ? 0xFFFFFF : colour;
+                top = Math.max(top, y1);
+                boolean open = in > 0;
+                if (open || !whole.contains(spot(dx, dy + 1, dz))) quad(x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0, c, material);
+                if (open || !whole.contains(spot(dx, dy - 1, dz))) quad(x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, shade(c, 0.5), material);
+                if (open || !whole.contains(spot(dx + 1, dy, dz))) wall(x1, z0, x1, z1, y1, y0, shade(c, 0.62), material);
+                if (open || !whole.contains(spot(dx - 1, dy, dz))) wall(x0, z1, x0, z0, y1, y0, shade(c, 0.62), material);
+                if (open || !whole.contains(spot(dx, dy, dz + 1))) wall(x1, z1, x0, z1, y1, y0, shade(c, 0.8), material);
+                if (open || !whole.contains(spot(dx, dy, dz - 1))) wall(x0, z0, x1, z0, y1, y0, shade(c, 0.8), material);
+            }
+            return top;
+        }
+
+        private static int spot(int x, int y, int z) {
+            return (x + 64) << 16 | (y + 64) << 8 | (z + 64);
         }
 
         /** Two crossed faces on the block at x, y, z. */

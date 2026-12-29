@@ -4,7 +4,25 @@ package dev.tellus.lod.core;
  * What the terrain says about one square: height and colour at its points and one point around them (for the shading
  * of the edges). This is what costs time, so this is what is kept on disk.
  */
-public record TileGrid(float[] y, int[] rgb, int[] mat) {
+public record TileGrid(float[] y, int[] rgb, int[] mat, Trees trees) {
+    /** Trees standing on the square, {@link #EACH} numbers to one: blocks from its corner east and south, the y of the foot, which tree, and the colour of its leaves. */
+    public static final class Trees {
+        public static final int EACH = 5, MOST = 1024;
+        public int[] at = new int[0];
+        public int count;
+
+        public void add(int x, int z, int y, int tree, int colour) {
+            if (count == MOST) return;
+            if ((count + 1) * EACH > at.length) at = java.util.Arrays.copyOf(at, Math.max(8, count * 2) * EACH);
+            int i = count++ * EACH;
+            at[i] = x;
+            at[i + 1] = z;
+            at[i + 2] = y;
+            at[i + 3] = tree;
+            at[i + 4] = colour;
+        }
+    }
+
     public static final int WIDTH = TileKey.QUADS + 3;
     /**
      * Over kilometres between points only every second, and farther still every fourth, is asked for: each costs
@@ -53,7 +71,7 @@ public record TileGrid(float[] y, int[] rgb, int[] mat) {
             }
         }
         int[] mat = new int[w * w];
-        TileGrid grid = new TileGrid(y, rgb, mat);
+        TileGrid grid = new TileGrid(y, rgb, mat, new Trees());
         // Close by, the very blocks of the game. (The read points are then those of the grid, one for one.)
         if (!draft && cell <= TerrainSource.BLOCK_CELL) source.blocks(key, grid);
         source.done();

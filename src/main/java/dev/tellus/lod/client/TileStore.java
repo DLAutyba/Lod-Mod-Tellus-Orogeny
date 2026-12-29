@@ -153,7 +153,7 @@ final class TileStore implements AutoCloseable {
                     boolean draft = grid == null && job.draft();
                     if (grid != null) read.incrementAndGet();
                     else grid = sample(key, draft);
-                    TileMesh mesh = TileMesh.build(key, grid);
+                    TileMesh mesh = TileMesh.build(key, grid, readers.get());
                     double millis = (System.nanoTime() - start) / 1e6;
                     synchronized (this) {
                         buildMillis = buildMillis == 0 ? millis : buildMillis * 0.95 + millis * 0.05;

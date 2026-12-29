@@ -4,6 +4,7 @@ import dev.tellus.engine.Biomes;
 import dev.tellus.engine.EngineSettings;
 import dev.tellus.engine.Surface;
 import dev.tellus.engine.TerrainEngine;
+import dev.tellus.engine.TreeShapes;
 import dev.tellus.engine.tools.MapColors;
 import dev.tellus.lod.TellusLod;
 import dev.tellus.lod.core.Materials;
@@ -99,7 +100,7 @@ public final class TellusSource implements TerrainSource {
             throw new IllegalStateException(e);
         }
         // (The last part is changed when this mod reads the land differently, so that what is kept is made anew.)
-        return level.getSeed() + "|" + generator.settings() + "|" + algorithm + "|6";
+        return level.getSeed() + "|" + generator.settings() + "|" + algorithm + "|7";
     }
 
     private static boolean same(TerrainEngine a, TerrainEngine b) {
@@ -141,6 +142,11 @@ public final class TellusSource implements TerrainSource {
                         raw.add(c, engine.biome(x, z, c)); // (also sets the country the block is chosen by)
                     }
                 }
+            }
+
+            @Override
+            public int[] tree(int tree) {
+                return blocksOf(tree);
             }
 
             @Override
@@ -225,6 +231,102 @@ public final class TellusSource implements TerrainSource {
                 block(res, raw.biome[at] & 255, x, z, cell, at, y, rgb, mat);
             }
         }
+        if (cell <= TREE_CELL) trees(raw, key, grid);
+    }
+
+    /** Up to this spacing trees are drawn block by block, in the shapes of Tellus. */
+    private static final int TREE_CELL = 2;
+    /** One tree at most to a square of this many blocks. */
+    private static final int TREE_ROOM = 6;
+
+    /**
+     * Trees of the shapes of Tellus, as many as the biome has of them. Where exactly the game grows its own is not known
+     * before the chunk is made, so they stand at places of their own.
+     */
+    private void trees(Raw raw, TileKey key, TileGrid grid) {
+        int size = key.size(), cell = key.cell(), w = TileGrid.WIDTH;
+        for (int gz = Math.floorDiv(key.minZ(), TREE_ROOM); gz * TREE_ROOM < key.minZ() + size; gz++) {
+            for (int gx = Math.floorDiv(key.minX(), TREE_ROOM); gx * TREE_ROOM < key.minX() + size; gx++) {
+                int roll = scatter(gx * 31 + 11, gz * 17 + 7);
+                // (Snapped to a point of the grid, so that the foot stands on the ground drawn there.)
+                int x = Math.floorDiv(gx * TREE_ROOM + (roll >>> 3 & 3), cell) * cell, z = Math.floorDiv(gz * TREE_ROOM + (roll >>> 5 & 3), cell) * cell;
+                if (x < key.minX() || z < key.minZ() || x >= key.minX() + size || z >= key.minZ() + size) continue;
+                int at = ((z - key.minZ()) / cell + 1) * w + (x - key.minX()) / cell + 1;
+                int ground = Materials.top(grid.mat()[at]) - 1;
+                if (ground != Surface.GRASS && ground != Surface.PODZOL && ground != Surface.COARSE && ground != Surface.SNOW
+                        && ground != Surface.DIRT && ground != Surface.MOSS && ground != Surface.MUD) continue;
+                int biome = raw.biome[at] & 255;
+                if (Biomes.isRiver(biome) || (roll >>> 8 & 127) >= MapColors.trees(biome) * 127 / 100) continue;
+                TreeShapes.Kind kind = kind(Biomes.name(biome), roll >>> 16 & 15);
+                int age = new int[] {0, 1, 1, 2, 2, 2, 2, 3}[roll >>> 20 & 7];
+                int tree = (kind.ordinal() * TreeShapes.AGES + age) * TreeShapes.SHAPES * 4 + (roll >>> 23 & 63);
+                int colour = switch (kind) {
+                    case SPRUCE, PINE, CROOKED_PINE -> 0x619961;
+                    case BIRCH -> 0x80A755;
+                    default -> tints.at(biome, x, z)[1];
+                };
+                grid.trees().add(x - key.minX(), z - key.minZ(), (int) grid.y()[at], tree, colour);
+                // (No tuft of grass inside the trunk.)
+                grid.mat()[at] &= 0xFFFF;
+            }
+        }
+    }
+
+    private static TreeShapes.Kind kind(String biome, int roll) {
+        if (biome.contains("taiga") || biome.contains("montane") || biome.contains("grove") || biome.contains("snowy")) {
+            return roll < 4 ? TreeShapes.Kind.PINE : TreeShapes.Kind.SPRUCE;
+        }
+        if (biome.contains("birch")) return TreeShapes.Kind.BIRCH;
+        if (biome.contains("dark_forest")) return TreeShapes.Kind.DARK_OAK;
+        if (biome.contains("savanna") || biome.contains("desert")) return TreeShapes.Kind.ACACIA;
+        if (biome.contains("jungle")) return TreeShapes.Kind.JUNGLE;
+        if (biome.contains("cherry")) return TreeShapes.Kind.CHERRY;
+        if (biome.contains("swamp") || biome.contains("wet")) return roll < 8 ? TreeShapes.Kind.WILLOW : TreeShapes.Kind.OAK;
+        if (biome.contains("plains") || biome.contains("meadow") || biome.contains("steppe")) return TreeShapes.Kind.OLD_OAK;
+        return roll < 4 ? TreeShapes.Kind.BIRCH : TreeShapes.Kind.OAK;
+    }
+
+    /** The blocks of one of the trees of {@link #trees}; its shape and which way it is turned are in the number. */
+    static int[] blocksOf(int tree) {
+        TreeShapes.Kind[] kinds = TreeShapes.Kind.values();
+        int turn = tree & 3, shape = tree / 4 % TreeShapes.SHAPES, age = tree / 4 / TreeShapes.SHAPES % TreeShapes.AGES;
+        TreeShapes.Kind kind = kinds[tree / 4 / TreeShapes.SHAPES / TreeShapes.AGES];
+        TreeShapes.Shape s = TreeShapes.get(kind, age, shape);
+        byte[] logs = s.logs(), leaves = s.leaves();
+        int[] out = new int[(logs.length + leaves.length) / 4 * TerrainSource.TREE_BLOCK];
+        int n = 0;
+        int log = switch (kind) {
+            case SPRUCE, PINE, CROOKED_PINE -> Materials.SPRUCE_LOG;
+            case BIRCH -> Materials.BIRCH_LOG;
+            case ACACIA, DEAD -> Materials.ACACIA_LOG;
+            case DARK_OAK -> Materials.DARK_OAK_LOG;
+            case JUNGLE -> Materials.JUNGLE_LOG;
+            case CHERRY -> Materials.CHERRY_LOG;
+            default -> Materials.OAK_LOG;
+        };
+        int leaf = switch (kind) {
+            case SPRUCE, PINE, CROOKED_PINE -> Materials.SPRUCE_LEAVES;
+            case BIRCH -> Materials.BIRCH_LEAVES;
+            case ACACIA -> Materials.ACACIA_LEAVES;
+            case DARK_OAK -> Materials.DARK_OAK_LEAVES;
+            case JUNGLE -> Materials.JUNGLE_LEAVES;
+            case CHERRY -> Materials.CHERRY_LEAVES;
+            default -> Materials.OAK_LEAVES;
+        };
+        for (int part = 0; part < 2; part++) {
+            byte[] from = part == 0 ? logs : leaves;
+            for (int k = 0; k < from.length; k += 4) {
+                // (Roots under the ground are never seen.)
+                if (from[k + 1] < 0) continue;
+                int x = from[k], z = from[k + 2];
+                out[n++] = turn == 0 ? x : turn == 1 ? -z : turn == 2 ? -x : z;
+                out[n++] = from[k + 1];
+                out[n++] = turn == 0 ? z : turn == 1 ? x : turn == 2 ? -z : -x;
+                out[n++] = part == 0 ? log : leaf;
+                out[n++] = part == 0 ? from[k + 3] >> 2 : 0;
+            }
+        }
+        return java.util.Arrays.copyOf(out, n);
     }
 
     private void block(Surface.Result res, int biome, int x, int z, int cell, int at, float[] y, int[] rgb, int[] mat) {
@@ -241,7 +343,7 @@ public final class TellusSource implements TerrainSource {
         int trees = Biomes.isRiver(biome) ? 0 : MapColors.trees(biome);
         int h = scatter(x & ~3, z & ~3), inX = x & 3, inZ = z & 3;
         boolean corner = cell < 4 && (inX == 0 || inX + cell >= 4) && (inZ == 0 || inZ + cell >= 4);
-        if (!corner && trees > 0 && (h & 127) < trees * 127 / 100) {
+        if (cell > TREE_CELL && !corner && trees > 0 && (h & 127) < trees * 127 / 100) {
             String name = Biomes.name(biome);
             int leaves = name.contains("taiga") || name.contains("grove") ? Materials.SPRUCE_LEAVES
                     : name.contains("birch") ? Materials.BIRCH_LEAVES : Materials.OAK_LEAVES;

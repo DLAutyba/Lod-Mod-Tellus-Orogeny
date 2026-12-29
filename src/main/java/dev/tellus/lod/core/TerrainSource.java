@@ -14,6 +14,7 @@ public interface TerrainSource {
     /** A reader for one thread. {@code cell} is the spacing of the points asked for: wider spacing may be cheaper and rougher. */
     /** Up to this spacing blocks are told apart and textured. */
     int BLOCK_CELL = 4;
+    int TREE_BLOCK = 5;
 
     interface Reader {
         /**
@@ -21,6 +22,14 @@ public interface TerrainSource {
          * material is given also the height and the tint in place of the colour.
          */
         default void blocks(TileKey key, TileGrid grid) {}
+
+        /**
+         * The blocks of a tree of {@link TileGrid.Trees}, {@link #TREE_BLOCK} numbers to one: blocks east, up and
+         * south of the foot, the material, and how many eighths narrower than a block it is.
+         */
+        default int[] tree(int tree) {
+            return new int[0];
+        }
 
         void read(int x, int z, int cell, Point out);
 

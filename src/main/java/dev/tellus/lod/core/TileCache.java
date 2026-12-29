@@ -19,7 +19,7 @@ import java.util.zip.InflaterInputStream;
  * terrain. Anything wrong with a file only means that the square is worked out again. Safe for several threads.
  */
 public final class TileCache {
-    private static final int MAGIC = 0x544C4F46; // "TLOF"
+    private static final int MAGIC = 0x544C4F47; // "TLOG"
 
     private final Path dir;
 
@@ -72,8 +72,12 @@ public final class TileCache {
             for (int i = 0; i < n; i++) rgb[i] = in.readInt();
             int[] mat = new int[n];
             for (int i = 0; i < n; i++) mat[i] = in.readInt();
+            TileGrid.Trees trees = new TileGrid.Trees();
+            int count = in.readInt();
+            if (count < 0 || count > TileGrid.Trees.MOST) throw new IOException("trees");
+            for (int i = 0; i < count; i++) trees.add(in.readInt(), in.readInt(), in.readInt(), in.readInt(), in.readInt());
             if (in.read() != -1) throw new IOException("too long");
-            return new TileGrid(y, rgb, mat);
+            return new TileGrid(y, rgb, mat, trees);
         } catch (NoSuchFileException e) {
             return null;
         } catch (IOException e) {
@@ -95,6 +99,8 @@ public final class TileCache {
                 for (float v : grid.y()) out.writeFloat(v);
                 for (int v : grid.rgb()) out.writeInt(v);
                 for (int v : grid.mat()) out.writeInt(v);
+                out.writeInt(grid.trees().count);
+                for (int i = 0; i < grid.trees().count * TileGrid.Trees.EACH; i++) out.writeInt(grid.trees().at[i]);
             }
             Files.move(temp, file(key), StandardCopyOption.REPLACE_EXISTING);
         } finally {

@@ -286,7 +286,7 @@ class LodCoreTest {
             for (int m : g.mat()) if (m != 0) textured++;
             // Up to four blocks between points every point has its blocks; wider, none.
             assertEquals(key.cell() <= 4 ? g.mat().length : 0, textured, "level " + level);
-            TileMesh mesh = TileMesh.build(key, g);
+            TileMesh mesh = TileMesh.build(key, g, source.reader());
             // Nothing stands up into the sky.
             for (int x = -40; x < 40; x += 7) {
                 TileGrid far = TileGrid.sample(new TileKey(level, x, 5 * x), source.reader());
@@ -297,6 +297,32 @@ class LodCoreTest {
         }
         // A first quick picture has none.
         for (int m : TileGrid.sample(new TileKey(0, 3, -2), source.reader(), true).mat()) assertEquals(0, m);
+    }
+
+    @Test
+    void treesStandOnTheirFeetAndSurviveTheCache(@TempDir Path root) throws Exception {
+        TellusSource source = new TellusSource(new TerrainEngine(12345L, EngineSettings.defaults()));
+        TerrainSource.Reader reader = source.reader();
+        TileCache cache = TileCache.open(root, "trees");
+        int found = 0;
+        for (int x = 0; x < 400 && found < 5; x++) {
+            TileKey key = new TileKey(0, x * 9, x * 4);
+            TileGrid g = TileGrid.sample(key, reader);
+            if (g.trees().count == 0) continue;
+            found++;
+            for (int t = 0; t < g.trees().count; t++) {
+                int[] blocks = reader.tree(g.trees().at[t * TileGrid.Trees.EACH + 3]);
+                assertTrue(blocks.length > 0 && blocks.length % TerrainSource.TREE_BLOCK == 0);
+                for (int i = 0; i < blocks.length; i += TerrainSource.TREE_BLOCK) assertTrue(blocks[i + 1] >= 0 && Math.abs(blocks[i]) <= 14);
+            }
+            cache.save(key, g);
+            TileGrid back = cache.load(key);
+            assertEquals(g.trees().count, back.trees().count);
+            assertArrayEquals(java.util.Arrays.copyOf(g.trees().at, g.trees().count * 5), java.util.Arrays.copyOf(back.trees().at, g.trees().count * 5));
+            TileMesh m = TileMesh.build(key, g, reader);
+            assertTrue(m.maxY() < 900 && m.vertices() < 400_000, "vertices " + m.vertices());
+        }
+        assertTrue(found > 0);
     }
 
     @Test
