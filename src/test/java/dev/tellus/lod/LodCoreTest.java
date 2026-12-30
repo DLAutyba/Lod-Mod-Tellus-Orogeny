@@ -124,11 +124,6 @@ class LodCoreTest {
         AutoQuality full = new AutoQuality();
         for (int i = 0; i < 200; i++) full.update(0.5, 120, 260, 700, limit);
         assertEquals(AutoQuality.START, full.detail());
-        AutoQuality roomy = new AutoQuality();
-        roomy.begin(1536);
-        assertEquals(AutoQuality.SHARP_START, roomy.detail());
-        roomy.begin(640);
-        assertEquals(AutoQuality.START, roomy.detail());
         assertEquals(1, AutoQuality.forScreen(400));
         assertEquals(1.6, AutoQuality.forScreen(3000));
         assertEquals(2048, AutoQuality.budget(8192, 2048));
@@ -300,7 +295,7 @@ class LodCoreTest {
                 for (float h : far.y()) assertTrue(h > -1100 && h < 800, "height " + h);
             }
             assertEquals(mesh.vertices(), mesh.mat().length);
-            for (byte m : mesh.mat()) assertTrue(m >= 0 && m < Materials.COUNT);
+            for (byte m : mesh.mat()) assertTrue((m & 127) < Materials.COUNT);
         }
         // A first quick picture has none.
         for (int m : TileGrid.sample(new TileKey(0, 3, -2), source.reader(), true).mat()) assertEquals(0, m);

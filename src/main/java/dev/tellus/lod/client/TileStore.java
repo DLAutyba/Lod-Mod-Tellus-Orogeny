@@ -89,7 +89,7 @@ final class TileStore implements AutoCloseable {
         for (int i = 0; i < threads; i++) {
             Thread t = new Thread(this::work, "Tellus LOD " + i);
             t.setDaemon(true);
-            t.setPriority(Thread.NORM_PRIORITY - 2);
+            t.setPriority(Thread.MIN_PRIORITY);
             t.start();
         }
     }
@@ -192,9 +192,10 @@ final class TileStore implements AutoCloseable {
             BufferBuilder builder = new BufferBuilder(scratch, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
             float[] p = m.pos();
             for (int v = 0; v < m.vertices(); v++) {
-                int material = m.mat()[v] & 255;
+                int material = m.mat()[v] & 127;
+                boolean tree = (m.mat()[v] & TileMesh.TREE) != 0;
                 builder.addVertex(p[v * 3], p[v * 3 + 1], p[v * 3 + 2])
-                        .setUv(palette.u(material), palette.v(material))
+                        .setUv(palette.u(material) + (tree && palette.u(material) >= 0 ? 4 : 0), palette.v(material))
                         .setColor(material == Materials.GRASS_SIDE ? m.rgb()[v] : 0xFF000000 | m.rgb()[v]);
             }
             MeshData data = builder.buildOrThrow();

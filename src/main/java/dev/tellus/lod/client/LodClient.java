@@ -83,6 +83,12 @@ public final class LodClient {
     private static long videoMb;
     /** Cells up to this are not asked for where the game's chunks cover all of their square. */
     private static final int COVERED_LEVEL = 2;
+    private static final long CHOOSE_NANOS = 120_000_000;
+    private static Selection chosen;
+    private static TileStore chosenFor;
+    private static long chosenNanos;
+    private static Vec3 chosenFrom = Vec3.ZERO;
+    private static double chosenZoom;
     /** How far a crown may reach over the edge of its square. */
     private static final int TREE_REACH = 14;
     private static TileStore store;
@@ -138,6 +144,8 @@ public final class LodClient {
         if (store != null) store.close();
         store = null;
         storeLevel = null;
+        chosen = null;
+        chosenFor = null;
     }
 
     /**
@@ -213,7 +221,6 @@ public final class LodClient {
         if (autoBudget == 0) {
             videoMb = videoMemory();
             autoBudget = AutoQuality.budget(videoMb, Runtime.getRuntime().maxMemory() >> 20);
-            QUALITY.begin(autoBudget);
         }
         long limit = (long) (auto ? autoBudget : LodConfig.MEMORY.get()) << 20;
         // (More pixels on the screen, finer land: a block of it stays about as large to the eye.)
@@ -223,49 +230,60 @@ public final class LodClient {
         // A little more than the screen is made fine, so that moving the view does not show coarse edges.
         double margin = OVERSCAN / Math.abs(projection.m00());
         double covered = mc.options.getEffectiveRenderDistance() * 16 * 0.75;
-        Selection s = new Selection(eye.x, eye.z, above, reach(),
-                // (The finest cells would lie wholly under the game's chunks there and never be seen.)
-                k -> k.level() <= COVERED_LEVEL && farthest(k, eye) < covered ? 0
-                        : zoom <= 1 ? detail : nearView(frustum, k, eye, margin) ? sharp : aside, tiles::has);
-        // What lies in a hidden square is not seen either. Through a zoom, where the finest squares are asked for in
-        // thousands, they are not made; else they wait until all that is seen is there.
-        if (zoom > 1) s.want.removeIf(w -> unseen(w.key()));
-        long size = tiles.averageBytes() * (s.draw.size() + s.keep.size() + s.want.size());
-        SHARPNESS.fit(detail, zoom, size, limit);
+        // Which squares to draw is chosen anew a few times a second only: with thousands of them, doing it every frame
+        // took more of the frame than drawing them.
+        Selection s = chosen;
         long now = System.nanoTime();
-        // (Through a zoom the sharpness of the view has its own rule.)
-        if (auto && zoom <= 1) {
-            Integer cap = mc.options.framerateLimit().get();
-            QUALITY.update((now - frameNanos) / 1e9, mc.getFps(), cap, size, limit);
-        }
-        frameNanos = now;
-
-        // What is in view is prepared first; the rest after it.
-        for (int i = 0; i < s.want.size(); i++) {
-            Selection.Want w = s.want.get(i);
-            TileKey k = w.key();
-            boolean seen = inView(frustum, k);
-            double urgency = seen ? w.urgency() : w.urgency() * 3 + 0.5;
-            // What only sharpens waits until the whole first picture is there.
-            if (!(zoom > 1 && seen) && sharpensOnly(k, eye, above)) urgency += 100;
-            if (unseen(k)) urgency += 200;
-            s.want.set(i, new Selection.Want(k, urgency));
-        }
-
-        // Flying, climbing or diving fast, what will be near in a few seconds is prepared next to what is near now.
-        Vec3 speed = speed(eye);
-        if (speed.lengthSqr() > FAST * FAST) {
-            double px = eye.x + speed.x * AHEAD_SECONDS, pz = eye.z + speed.z * AHEAD_SECONDS;
-            double high = Math.max(0, eye.y + speed.y * AHEAD_SECONDS - 200);
-            for (Selection.Want w : new Selection(px, pz, high, reach(), k -> detail, tiles::has).want) {
-                s.want.add(new Selection.Want(w.key(), w.urgency() + 0.5));
+        if (s == null || chosenFor != tiles || now - chosenNanos > CHOOSE_NANOS || chosenFrom.distanceToSqr(eye) > 256
+                || Math.abs(chosenZoom - zoom) > 0.05) {
+            s = new Selection(eye.x, eye.z, above, reach(),
+                    // (The finest cells would lie wholly under the game's chunks there and never be seen.)
+                    k -> k.level() <= COVERED_LEVEL && farthest(k, eye) < covered ? 0
+                            : zoom <= 1 ? detail : nearView(frustum, k, eye, margin) ? sharp : aside, tiles::has);
+            // What lies in a hidden square is not seen either. Through a zoom, where the finest squares are asked for in
+            // thousands, they are not made; else they wait until all that is seen is there.
+            if (zoom > 1) s.want.removeIf(w -> unseen(w.key()));
+            long size = tiles.averageBytes() * (s.draw.size() + s.keep.size() + s.want.size());
+            SHARPNESS.fit(detail, zoom, size, limit);
+            // (Through a zoom the sharpness of the view has its own rule.)
+            if (auto && zoom <= 1) {
+                Integer cap = mc.options.framerateLimit().get();
+                QUALITY.update((now - frameNanos) / 1e9, mc.getFps(), cap, size, limit);
             }
+            frameNanos = now;
+
+            // What is in view is prepared first; the rest after it.
+            for (int i = 0; i < s.want.size(); i++) {
+                Selection.Want w = s.want.get(i);
+                TileKey k = w.key();
+                boolean seen = inView(frustum, k);
+                double urgency = seen ? w.urgency() : w.urgency() * 3 + 0.5;
+                // What only sharpens waits until the whole first picture is there.
+                if (!(zoom > 1 && seen) && sharpensOnly(k, eye, above)) urgency += 100;
+                if (unseen(k)) urgency += 200;
+                s.want.set(i, new Selection.Want(k, urgency));
+            }
+
+            // Flying, climbing or diving fast, what will be near in a few seconds is prepared next to what is near now.
+            Vec3 speed = speed(eye);
+            if (speed.lengthSqr() > FAST * FAST) {
+                double px = eye.x + speed.x * AHEAD_SECONDS, pz = eye.z + speed.z * AHEAD_SECONDS;
+                double high = Math.max(0, eye.y + speed.y * AHEAD_SECONDS - 200);
+                for (Selection.Want w : new Selection(px, pz, high, reach(), k -> detail, tiles::has).want) {
+                    s.want.add(new Selection.Want(w.key(), w.urgency() + 0.5));
+                }
+            }
+            // Drafts that are shown (or stand ready) are made in full once nothing is missing.
+            refine(tiles, frustum, s.draw, eye, above, s.want);
+            refine(tiles, frustum, s.keep, eye, above, s.want);
+            wanted = s.want.size();
+            tiles.request(s.want);
+            chosen = s;
+            chosenFor = tiles;
+            chosenNanos = now;
+            chosenFrom = eye;
+            chosenZoom = zoom;
         }
-        // Drafts that are shown (or stand ready) are made in full once nothing is missing.
-        refine(tiles, frustum, s.draw, eye, above, s.want);
-        refine(tiles, frustum, s.keep, eye, above, s.want);
-        wanted = s.want.size();
-        tiles.request(s.want);
         tiles.upload(frame, LodConfig.UPLOAD.get());
         for (TileKey k : s.keep) {
             TileStore.Tile t = tiles.get(k);
@@ -275,6 +293,7 @@ public final class LodClient {
         float[] fog = RenderSystem.getShaderFogColor();
         float sunk = mc.options.getEffectiveRenderDistance() * 16;
         shader.safeGetUniform("LodFogColor").set(fog[0], fog[1], fog[2], 1);
+        shader.safeGetUniform("LodTrees").set(sunk);
         shader.safeGetUniform("LodRange").set(sunk, (float) reach() * 0.6f, (float) reach());
 
         // (Haze thickens over some tens of kilometres, more slowly seen from high up, where the air is thin.)
@@ -288,7 +307,7 @@ public final class LodClient {
             case HALF -> 0.5f;
             case NORMAL -> 1;
             case DOUBLE -> 2;
-            case AUTO -> videoMb >= 3000 ? 2 : videoMb == 0 && (long) screen.width * screen.height > 1_500_000 ? 0.5f : 1;
+            case AUTO -> videoMb == 0 && (long) screen.width * screen.height > 1_500_000 ? 0.5f : 1;
         };
         boolean apart = scale != 1;
         if (apart) Smoother.begin(screen, scale);
@@ -315,6 +334,7 @@ public final class LodClient {
         unseen.clear();
         for (TileKey k : s.draw) {
             TileStore.Tile t = tiles.get(k);
+            if (t == null) continue;
             t.used = frame;
             if (submerged) continue;
             boolean behind = horizon.hides(k.minX(), k.minZ(), k.size(), t.maxY);
@@ -345,9 +365,12 @@ public final class LodClient {
         tiles.trim(limit, frame);
     }
 
-    /** Half of the processor; a large one can spare all but four, for the game itself and its chunks. */
+    /**
+     * Two fifths of the processor, two at least and six at most: the game, its chunks and its frames need the rest,
+     * or the frames come in jerks.
+     */
     private static int threads(int processors) {
-        return processors >= 12 ? Math.min(16, processors - 4) : Math.max(1, processors / 2);
+        return Math.max(2, Math.min(6, processors * 2 / 5));
     }
 
     /** The memory of the video card in MB, where the driver tells it; else 0. */

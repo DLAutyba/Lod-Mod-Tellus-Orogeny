@@ -26,6 +26,9 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
         return rgb.length;
     }
 
+    /** Added to the material of a face of a tree: not drawn where the game has chunks, and its own trees. */
+    public static final int TREE = 128;
+
     public static TileMesh build(TileKey key, TerrainSource.Reader source) {
         return build(key, TileGrid.sample(key, source), source);
     }
@@ -81,6 +84,7 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
             }
         }
         TileGrid.Trees trees = grid.trees();
+        b.flag = TREE;
         for (int t = 0; t < trees.count; t++) {
             int i = t * TileGrid.Trees.EACH;
             int x = trees.at[i], z = trees.at[i + 1], foot = trees.at[i + 2], tree = trees.at[i + 3], colour = trees.at[i + 4];
@@ -91,6 +95,7 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
                 if (crown != null) max = Math.max(max, b.outline(crown, x, foot, z, colour, cell, tree));
             }
         }
+        b.flag = 0;
         float[] floors = new float[PIECES * PIECES];
         java.util.Arrays.fill(floors, Float.MAX_VALUE);
         for (int j = 0; j < n; j++) {
@@ -295,11 +300,14 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
             wall(x0, z0, x1, z1, top, top - depth, shade(tint, light), under);
         }
 
+        /** Added to the material of what is put in now. */
+        int flag;
+
         private void add(float x, float y, float z, int colour, int block) {
             pos[at * 3] = x;
             pos[at * 3 + 1] = y;
             pos[at * 3 + 2] = z;
-            mat[at] = (byte) block;
+            mat[at] = (byte) (block | flag);
             rgb[at++] = colour;
         }
 
