@@ -7,7 +7,6 @@ import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.tellus.lod.TellusLod;
-import dev.tellus.lod.core.Materials;
 import dev.tellus.lod.core.Selection;
 import dev.tellus.lod.core.TerrainSource;
 import dev.tellus.lod.core.TileCache;
@@ -52,7 +51,14 @@ final class TileStore implements AutoCloseable {
         }
     }
 
-    private record Built(TileKey key, TileMesh mesh, boolean draft) {}
+    /** A square ready for the video card: its vertices as bytes, made on the thread that worked it out. */
+    private record Built(TileKey key, ByteBufferBuilder memory, MeshData data, long bytes, float minY, float maxY,
+                         float[] floors, boolean draft) {
+        void free() {
+            data.close();
+            memory.close();
+        }
+    }
 
     /** A square to make: as a draft when there is none yet, in full when there is a draft. */
     private record Job(TileKey key, boolean draft) {}
@@ -61,19 +67,20 @@ final class TileStore implements AutoCloseable {
     private static final int UPLOADS_PER_MILLI = 11;
     /** Made squares that may wait for the video card; past this the threads rest, or they fill the memory. */
     private static final int MOST_WAITING = 128;
-    private static final int BYTES_PER_VERTEX = 24;
+    private static final int BYTES_PER_VERTEX = 16; // (three floats and a colour)
 
     private final ArrayDeque<Job> queue = new ArrayDeque<>();
     private final Set<TileKey> failed = ConcurrentHashMap.newKeySet();
     private final int threads;
     private final Palette palette = new Palette();
+    /** Counts what arrived on the video card: the choice of squares is made anew when it grows. */
+    private long arrivals;
     private final ThreadLocal<TerrainSource.Reader> readers;
     private final Map<TileKey, Tile> tiles = new HashMap<>();
     private final Set<TileKey> working = ConcurrentHashMap.newKeySet();
     /** On the video card since the last request: until the next one the queue may still ask for them. */
     private final List<TileKey> arrived = new ArrayList<>();
     private final ConcurrentLinkedQueue<Built> built = new ConcurrentLinkedQueue<>();
-    private final ByteBufferBuilder scratch = new ByteBufferBuilder(1 << 17);
     private volatile boolean closed;
     /** Null when nothing is kept on disk. */
     private final TileCache cache;
@@ -98,17 +105,15 @@ final class TileStore implements AutoCloseable {
         return tiles.get(key);
     }
 
-    /** The size of one block texture on the sheet, for the shader. */
-    float spriteWidth() {
-        return palette.width;
-    }
-
-    float spriteHeight() {
-        return palette.height;
-    }
-
     Palette palette() {
         return palette;
+    }
+
+    /** Whether there is still land being made or waiting for the video card. */
+    boolean busy() {
+        synchronized (queue) {
+            return !queue.isEmpty() || !built.isEmpty() || !working.isEmpty();
+        }
     }
 
     boolean has(TileKey key) {
@@ -157,7 +162,12 @@ final class TileStore implements AutoCloseable {
                     synchronized (this) {
                         buildMillis = buildMillis == 0 ? millis : buildMillis * 0.95 + millis * 0.05;
                     }
-                    built.add(new Built(key, mesh, draft));
+                    Built ready = pack(key, mesh, draft);
+                    synchronized (built) {
+                        // (Nobody will take it from a closed store, and its bytes are outside of Java's memory.)
+                        if (closed) ready.free();
+                        else built.add(ready);
+                    }
                 } catch (Throwable e) {
                     // (Not tried again: it would fail the same way every frame.)
                     failed.add(key);
@@ -168,6 +178,18 @@ final class TileStore implements AutoCloseable {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    private static Built pack(TileKey key, TileMesh m, boolean draft) {
+        ByteBufferBuilder memory = new ByteBufferBuilder(m.vertices() * BYTES_PER_VERTEX);
+        BufferBuilder builder = new BufferBuilder(memory, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        float[] p = m.pos();
+        for (int v = 0; v < m.vertices(); v++) {
+            // (The material and the mark of trees ride in the fourth byte of the colour.)
+            builder.addVertex(p[v * 3], p[v * 3 + 1], p[v * 3 + 2]).setColor(m.mat()[v] << 24 | m.rgb()[v] & 0xFFFFFF);
+        }
+        return new Built(key, memory, builder.buildOrThrow(), (long) m.vertices() * BYTES_PER_VERTEX, m.minY(), m.maxY(),
+                m.floors(), draft);
     }
 
     /** Works a square out; only the full one is kept on disk. */
@@ -185,27 +207,18 @@ final class TileStore implements AutoCloseable {
 
     void upload(long frame, int millis) {
         long start = System.nanoTime();
+        boolean any = false;
         for (int i = 0; i < millis * UPLOADS_PER_MILLI && System.nanoTime() - start < millis * 1_000_000L; i++) {
             Built b = built.poll();
             if (b == null) break;
-            TileMesh m = b.mesh();
-            BufferBuilder builder = new BufferBuilder(scratch, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
-            float[] p = m.pos();
-            for (int v = 0; v < m.vertices(); v++) {
-                int material = m.mat()[v] & 127;
-                boolean tree = (m.mat()[v] & TileMesh.TREE) != 0;
-                builder.addVertex(p[v * 3], p[v * 3 + 1], p[v * 3 + 2])
-                        .setUv(palette.u(material) + (tree && palette.u(material) >= 0 ? 4 : 0), palette.v(material))
-                        .setColor(material == Materials.GRASS_SIDE ? m.rgb()[v] : 0xFF000000 | m.rgb()[v]);
-            }
-            MeshData data = builder.buildOrThrow();
+            any = true;
             VertexBuffer buffer = new VertexBuffer(VertexBuffer.Usage.STATIC);
             buffer.bind();
-            buffer.upload(data);
-            VertexBuffer.unbind();
-            Tile tile = new Tile(buffer, m.minY(), m.maxY(), (long) m.vertices() * BYTES_PER_VERTEX, b.draft());
+            buffer.upload(b.data()); // (closes the data)
+            b.memory().close();
+            Tile tile = new Tile(buffer, b.minY(), b.maxY(), b.bytes(), b.draft());
             tile.used = frame;
-            tile.floors = m.floors();
+            tile.floors = b.floors();
             Tile before = tiles.put(b.key(), tile);
             if (before != null) {
                 bytes -= before.bytes;
@@ -214,7 +227,19 @@ final class TileStore implements AutoCloseable {
             arrived.add(b.key());
             bytes += tile.bytes;
             made++;
+            arrivals++;
         }
+        if (any) {
+            VertexBuffer.unbind();
+            // (Threads that rested because too much was waiting go on at once.)
+            synchronized (queue) {
+                queue.notifyAll();
+            }
+        }
+    }
+
+    long arrivals() {
+        return arrivals;
     }
 
     /** Over the limit, lets go of what was not drawn for the longest time. What is drawn now stays. */
@@ -252,7 +277,11 @@ final class TileStore implements AutoCloseable {
 
     @Override
     public void close() {
-        closed = true;
+        synchronized (built) {
+            closed = true;
+            for (Built b; (b = built.poll()) != null; ) b.free();
+        }
+        palette.places.close();
         // (Not interrupting: that would break a file being written. Threads stop after their square.)
         synchronized (queue) {
             queue.clear();
@@ -260,6 +289,5 @@ final class TileStore implements AutoCloseable {
         }
         tiles.values().forEach(t -> t.buffer.close());
         tiles.clear();
-        scratch.close();
     }
 }

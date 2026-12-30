@@ -12,7 +12,9 @@ public final class Materials {
             LARGE_FERN_TOP = 52, DEAD_BUSH = 53, POPPY = 54, CORNFLOWER = 55, OXEYE_DAISY = 56, DANDELION = 57;
     /** Of trees. */
     public static final int ACACIA_LEAVES = 58, DARK_OAK_LEAVES = 59, JUNGLE_LEAVES = 60, CHERRY_LEAVES = 61, OAK_LOG = 62,
-            SPRUCE_LOG = 63, BIRCH_LOG = 64, ACACIA_LOG = 65, DARK_OAK_LOG = 66, JUNGLE_LOG = 67, CHERRY_LOG = 68, COUNT = 69;
+            SPRUCE_LOG = 63, BIRCH_LOG = 64, ACACIA_LOG = 65, DARK_OAK_LOG = 66, JUNGLE_LOG = 67, CHERRY_LOG = 68;
+    /** The side of grass turned north or south: lit otherwise than the one turned east or west. */
+    public static final int GRASS_SIDE_Z = 69, COUNT = 70;
 
     private Materials() {}
 

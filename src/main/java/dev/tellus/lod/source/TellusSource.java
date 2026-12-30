@@ -100,7 +100,7 @@ public final class TellusSource implements TerrainSource {
             throw new IllegalStateException(e);
         }
         // (The last part is changed when this mod reads the land differently, so that what is kept is made anew.)
-        return level.getSeed() + "|" + generator.settings() + "|" + algorithm + "|9";
+        return level.getSeed() + "|" + generator.settings() + "|" + algorithm + "|10";
     }
 
     private static boolean same(TerrainEngine a, TerrainEngine b) {
@@ -130,6 +130,9 @@ public final class TellusSource implements TerrainSource {
             @Override
             public void draft(boolean draft) {
                 this.draft = draft;
+                // (The start of a square: nothing is left of one that failed half way.)
+                if (raw != null) raw.size = 0;
+                read = 0;
             }
 
             @Override
@@ -263,8 +266,9 @@ public final class TellusSource implements TerrainSource {
      */
     private void trees(byte[] biomes, TileKey key, TileGrid grid) {
         int size = key.size(), cell = key.cell(), w = TileGrid.WIDTH, room = Math.max(TREE_ROOM, cell);
-        for (int gz = Math.floorDiv(key.minZ(), room); gz * room < key.minZ() + size; gz++) {
-            for (int gx = Math.floorDiv(key.minX(), room); gx * room < key.minX() + size; gx++) {
+        // (A foot is moved back onto the grid: from the room past the edge it may come onto this square.)
+        for (int gz = Math.floorDiv(key.minZ(), room); gz * room < key.minZ() + size + cell; gz++) {
+            for (int gx = Math.floorDiv(key.minX(), room); gx * room < key.minX() + size + cell; gx++) {
                 int roll = scatter(gx * 31 + 11, gz * 17 + 7);
                 // (Snapped to a point of the grid, so that the foot stands on the ground drawn there.)
                 int x = Math.floorDiv(gx * room + (roll >>> 3 & 3), cell) * cell, z = Math.floorDiv(gz * room + (roll >>> 5 & 3), cell) * cell;
@@ -288,7 +292,7 @@ public final class TellusSource implements TerrainSource {
                     case BIRCH -> 0x80A755;
                     default -> tints.at(biome, x, z)[1];
                 };
-                grid.trees().add(x - key.minX(), z - key.minZ(), (int) grid.y()[at], tree, colour);
+                grid.trees().add(x - key.minX(), z - key.minZ(), (int) Math.floor(grid.y()[at]), tree, colour);
                 // (No tuft of grass inside the trunk.)
                 grid.mat()[at] &= 0xFFFF;
             }

@@ -1,7 +1,9 @@
 package dev.tellus.lod.client;
 
+import com.mojang.blaze3d.platform.NativeImage;
 import dev.tellus.lod.core.Materials;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.resources.ResourceLocation;
@@ -12,11 +14,12 @@ final class Palette {
     /** By {@link Materials}; 1 to 35 in the order of the engine's surface materials. */
     private static final String[] NAMES = names();
 
-    private final float[] u = new float[Materials.COUNT], v = new float[Materials.COUNT];
-    /** The corners of the side of grass and of the fringe over it. */
-    final float grassU, grassV, fringeU, fringeV;
+    /** Where the fringe over the side of grass lies on the sheet. */
+    final float fringeU, fringeV;
     /** The size of one picture on the sheet. */
     final float width, height;
+    /** One point for each material: where its picture lies, for the vertices to look up. */
+    final DynamicTexture places;
 
     private static String[] names() {
         String[] n = new String[Materials.COUNT];
@@ -31,6 +34,7 @@ final class Palette {
         n[Materials.BIRCH_LEAVES] = "birch_leaves";
         n[Materials.WATER] = "water_still";
         n[Materials.GRASS_SIDE] = "grass_block_side";
+        n[Materials.GRASS_SIDE_Z] = "grass_block_side";
         n[Materials.SANDSTONE_SIDE] = "sandstone";
         n[Materials.PODZOL_SIDE] = "podzol_side";
         String[] plants = {"short_grass", "fern", "tall_grass_bottom", "tall_grass_top", "large_fern_bottom", "large_fern_top",
@@ -44,33 +48,25 @@ final class Palette {
 
     Palette() {
         TextureAtlas atlas = Minecraft.getInstance().getModelManager().getAtlas(InventoryMenu.BLOCK_ATLAS);
+        NativeImage image = new NativeImage(128, 1, true);
         float w = 0, h = 0;
         for (int i = 1; i < NAMES.length; i++) {
             if (NAMES[i] == null) continue;
             TextureAtlasSprite s = atlas.getSprite(ResourceLocation.withDefaultNamespace("block/" + NAMES[i]));
-            u[i] = s.getU0();
-            v[i] = s.getV0();
+            // (The sheet is a power of two wide, at most 32768: its corners come out whole.)
+            int u = Math.round(s.getU0() * 32768), v = Math.round(s.getV0() * 32768);
+            // (Red, green, blue, alpha from the lowest byte up.)
+            image.setPixelRGBA(i, 0, u >> 8 | (u & 255) << 8 | (v >> 8) << 16 | (v & 255) << 24);
             if (i == 3) { // (sand stands for the size of all)
                 w = s.getU1() - s.getU0();
                 h = s.getV1() - s.getV0();
             }
         }
+        places = new DynamicTexture(image);
         TextureAtlasSprite fringe = atlas.getSprite(ResourceLocation.withDefaultNamespace("block/grass_block_side_overlay"));
         fringeU = fringe.getU0();
         fringeV = fringe.getV0();
-        grassU = u[Materials.GRASS_SIDE];
-        grassV = v[Materials.GRASS_SIDE];
         width = w;
         height = h;
-    }
-
-    /** The corner of the picture of a material on the sheet; negative for none. */
-    float u(int material) {
-        // (Pictures with holes are marked by two added, which the shader takes off again.)
-        return material == Materials.NONE ? -1 : material >= Materials.SHORT_GRASS && material <= Materials.DANDELION ? u[material] + 2 : u[material];
-    }
-
-    float v(int material) {
-        return material == Materials.NONE ? -1 : v[material];
     }
 }

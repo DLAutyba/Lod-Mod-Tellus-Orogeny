@@ -5,6 +5,7 @@ import com.mojang.blaze3d.shaders.FogShape;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexBuffer;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.tellus.lod.TellusLod;
 import dev.tellus.lod.core.AutoQuality;
 import dev.tellus.lod.core.Horizon;
@@ -17,6 +18,9 @@ import dev.tellus.lod.core.ZoomSharpness;
 import dev.tellus.lod.source.TellusSource;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.client.Camera;
 import net.minecraft.client.renderer.FogRenderer;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.client.renderer.culling.Frustum;
@@ -52,6 +56,7 @@ import org.lwjgl.opengl.GL11;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.Set;
@@ -89,6 +94,11 @@ public final class LodClient {
     private static long chosenNanos;
     private static Vec3 chosenFrom = Vec3.ZERO;
     private static double chosenZoom;
+    private static long chosenArrivals;
+    /** The squares of the choice that no hill hides, as seen from {@link #seenFrom}. */
+    private static final List<TileKey> seen = new ArrayList<>();
+    private static Selection seenOf;
+    private static Vec3 seenFrom = Vec3.ZERO;
     /** How far a crown may reach over the edge of its square. */
     private static final int TREE_REACH = 14;
     private static TileStore store;
@@ -122,7 +132,7 @@ public final class LodClient {
     private static void shaders(RegisterShadersEvent event) {
         try {
             event.registerShader(new ShaderInstance(event.getResourceProvider(),
-                    ResourceLocation.fromNamespaceAndPath(TellusLod.MODID, "lod"), DefaultVertexFormat.POSITION_TEX_COLOR), s -> shader = s);
+                    ResourceLocation.fromNamespaceAndPath(TellusLod.MODID, "lod"), DefaultVertexFormat.POSITION_COLOR), s -> shader = s);
             event.registerShader(new ShaderInstance(event.getResourceProvider(),
                     ResourceLocation.fromNamespaceAndPath(TellusLod.MODID, "shrink"), DefaultVertexFormat.POSITION), s -> shrink = s);
         } catch (IOException e) {
@@ -146,6 +156,8 @@ public final class LodClient {
         storeLevel = null;
         chosen = null;
         chosenFor = null;
+        seenOf = null;
+        seen.clear();
     }
 
     /**
@@ -234,7 +246,7 @@ public final class LodClient {
         // took more of the frame than drawing them.
         Selection s = chosen;
         long now = System.nanoTime();
-        if (s == null || chosenFor != tiles || now - chosenNanos > CHOOSE_NANOS || chosenFrom.distanceToSqr(eye) > 256
+        if (s == null || chosenFor != tiles || now - chosenNanos > (tiles.busy() || tiles.arrivals() != chosenArrivals ? CHOOSE_NANOS : 4 * CHOOSE_NANOS) || chosenFrom.distanceToSqr(eye) > 256
                 || Math.abs(chosenZoom - zoom) > 0.05) {
             s = new Selection(eye.x, eye.z, above, reach(),
                     // (The finest cells would lie wholly under the game's chunks there and never be seen.)
@@ -283,6 +295,9 @@ public final class LodClient {
             chosenNanos = now;
             chosenFrom = eye;
             chosenZoom = zoom;
+            chosenArrivals = tiles.arrivals();
+            // From near to far, so that what stands in front can hide what is behind it.
+            s.draw.sort(Comparator.comparingDouble(k -> k.distance(eye.x, eye.z)));
         }
         tiles.upload(frame, LodConfig.UPLOAD.get());
         for (TileKey k : s.keep) {
@@ -314,9 +329,10 @@ public final class LodClient {
         var sheet = mc.getTextureManager().getTexture(InventoryMenu.BLOCK_ATLAS);
         sheet.setBlurMipmap(false, mc.options.mipmapLevels().get() > 0);
         RenderSystem.setShaderTexture(0, sheet.getId());
-        shader.safeGetUniform("LodSprite").set(tiles.spriteWidth(), tiles.spriteHeight());
         Palette p = tiles.palette();
-        shader.safeGetUniform("LodGrass").set(p.grassU, p.grassV, p.fringeU, p.fringeV);
+        RenderSystem.setShaderTexture(3, p.places.getId());
+        shader.safeGetUniform("LodSprite").set(p.width, p.height);
+        shader.safeGetUniform("LodGrass").set(p.fringeU, p.fringeV);
         RenderSystem.enableDepthTest();
         RenderSystem.depthFunc(GL11.GL_LEQUAL);
         RenderSystem.depthMask(true);
@@ -325,36 +341,53 @@ public final class LodClient {
         drawn = 0;
         mc.gameRenderer.lightTexture().turnOnLightLayer();
         // Under water, in lava or snow one sees a few blocks: the far land would show through them. It is still prepared.
-        boolean submerged = event.getCamera().getFluidInCamera() != FogType.NONE;
-        // From near to far, so that what stands in front can hide what is behind it. Hidden squares are only not
-        // drawn: they stay ready for the next look.
-        s.draw.sort(Comparator.comparingDouble(k -> k.distance(eye.x, eye.z)));
-        Horizon horizon = new Horizon(eye.x, eye.y, eye.z, curve, sunk * 2);
-        hidden = 0;
-        unseen.clear();
+        boolean submerged = event.getCamera().getFluidInCamera() != FogType.NONE || blind(event.getCamera());
+        // Hills are tried anew only for a new choice or after a step: standing still it comes out the same. Hidden
+        // squares are only not drawn: they stay ready for the next look.
+        if (seenOf != s || seenFrom.distanceToSqr(eye) > 1) {
+            seenOf = s;
+            seenFrom = eye;
+            seen.clear();
+            unseen.clear();
+            Horizon horizon = new Horizon(eye.x, eye.y, eye.z, curve, sunk * 2);
+            for (TileKey k : s.draw) {
+                TileStore.Tile t = tiles.get(k);
+                if (t == null) continue;
+                boolean behind = horizon.hides(k.minX(), k.minZ(), k.size(), t.maxY);
+                double piece = (double) k.size() / TileMesh.PIECES;
+                for (int i = 0; i < t.floors.length; i++) {
+                    horizon.add(k.minX() + i % TileMesh.PIECES * piece, k.minZ() + i / TileMesh.PIECES * piece, piece, t.floors[i]);
+                }
+                if (behind) unseen.add(k);
+                else seen.add(k);
+            }
+            hidden = unseen.size();
+        }
         for (TileKey k : s.draw) {
             TileStore.Tile t = tiles.get(k);
-            if (t == null) continue;
-            t.used = frame;
-            if (submerged) continue;
-            boolean behind = horizon.hides(k.minX(), k.minZ(), k.size(), t.maxY);
-            double piece = (double) k.size() / TileMesh.PIECES;
-            for (int i = 0; i < t.floors.length; i++) {
-                horizon.add(k.minX() + i % TileMesh.PIECES * piece, k.minZ() + i / TileMesh.PIECES * piece, piece, t.floors[i]);
+            if (t != null) t.used = frame;
+        }
+        if (!submerged && !seen.isEmpty()) {
+            // The shader is set up once; from square to square only its place changes.
+            shader.setDefaultUniforms(VertexFormat.Mode.QUADS, event.getModelViewMatrix(), projection, mc.getWindow());
+            shader.apply();
+            var offset = shader.getUniform("TileOffset");
+            for (TileKey k : seen) {
+                TileStore.Tile t = tiles.get(k);
+                if (t == null) continue;
+                // (Bent land lies lower: the box that is looked for reaches down by as much.)
+                double nearest = k.distance(eye.x, eye.z), farthest = nearest + k.size() * 1.5;
+                if (!frustum.isVisible(new AABB(k.minX() - TREE_REACH, t.minY - farthest * farthest * curve, k.minZ() - TREE_REACH,
+                        k.minX() + k.size() + TREE_REACH, t.maxY - nearest * nearest * curve, k.minZ() + k.size() + TREE_REACH))) continue;
+                if (offset != null) {
+                    offset.set((float) (k.minX() - eye.x), (float) -eye.y, (float) (k.minZ() - eye.z));
+                    offset.upload();
+                }
+                t.buffer.bind();
+                t.buffer.draw();
+                drawn++;
             }
-            if (behind) {
-                hidden++;
-                unseen.add(k);
-                continue;
-            }
-            // (Bent land lies lower: the box that is looked for reaches down by as much.)
-            double nearest = k.distance(eye.x, eye.z), farthest = nearest + k.size() * 1.5;
-            if (!frustum.isVisible(new AABB(k.minX() - TREE_REACH, t.minY - farthest * farthest * curve, k.minZ() - TREE_REACH,
-                    k.minX() + k.size() + TREE_REACH, t.maxY - nearest * nearest * curve, k.minZ() + k.size() + TREE_REACH))) continue;
-            shader.safeGetUniform("TileOffset").set((float) (k.minX() - eye.x), (float) -eye.y, (float) (k.minZ() - eye.z));
-            t.buffer.bind();
-            t.buffer.drawWithShader(event.getModelViewMatrix(), projection, shader);
-            drawn++;
+            shader.clear();
         }
         VertexBuffer.unbind();
         mc.gameRenderer.lightTexture().turnOffLightLayer();
@@ -395,6 +428,7 @@ public final class LodClient {
 
     /** Whether the square, or one it is a part of, was hidden. */
     private static boolean unseen(TileKey k) {
+        if (unseen.isEmpty()) return false;
         for (int level = k.level(), x = k.x(), z = k.z(); level <= TileKey.MAX_LEVEL; level++, x >>= 1, z >>= 1) {
             if (unseen.contains(new TileKey(level, x, z))) return true;
         }
@@ -446,9 +480,16 @@ public final class LodClient {
         return Math.hypot(parent.distance(eye.x, eye.z), above) >= FIRST_DETAIL * parent.size();
     }
 
+    /** Blindness and darkness take the sight away: then neither is their fog lifted nor far land drawn. */
+    private static boolean blind(Camera camera) {
+        return camera.getEntity() instanceof LivingEntity living
+                && (living.hasEffect(MobEffects.BLINDNESS) || living.hasEffect(MobEffects.DARKNESS));
+    }
+
     /** The game hides its last chunks in fog; with land behind them that fog would be a wall in front of it. */
     private static void fog(ViewportEvent.RenderFog event) {
-        if (store == null || !LodConfig.ENABLED.get() || event.getType() != FogType.NONE || event.getMode() != FogRenderer.FogMode.FOG_TERRAIN) return;
+        if (store == null || !LodConfig.ENABLED.get() || event.getType() != FogType.NONE || event.getMode() != FogRenderer.FogMode.FOG_TERRAIN
+                || blind(event.getCamera())) return;
         event.setNearPlaneDistance((float) reach() * 0.6f);
         event.setFarPlaneDistance((float) reach());
         event.setFogShape(FogShape.CYLINDER);

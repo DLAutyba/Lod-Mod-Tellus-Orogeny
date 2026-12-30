@@ -181,9 +181,13 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
             int tint = Materials.top(block) == Materials.under(block) ? colour & 0xFFFFFF : 0xFFFFFF;
             int upper = Materials.top(block) == Materials.WATER || Materials.top(block) >= Materials.OAK_LEAVES ? colour & 0xFFFFFF : tint;
             int side = Materials.side(block);
-            // (The side of grass is earth with a fringe in the colour of the biome: the shader needs that colour and
-            // the light apart, so the light goes in the fourth byte.)
-            wall(x0, z0, x1, z1, high, cut, side == Materials.GRASS_SIDE ? (int) (light * 255) << 24 | colour & 0xFFFFFF : shade(upper, light), side);
+            // (The side of grass is earth with a fringe in the colour of the biome: the shader gets that colour unlit
+            // and lights the two by the way the side is turned.)
+            if (side == Materials.GRASS_SIDE) {
+                wall(x0, z0, x1, z1, high, cut, colour & 0xFFFFFF, light == SIDE_X ? Materials.GRASS_SIDE : Materials.GRASS_SIDE_Z);
+            } else {
+                wall(x0, z0, x1, z1, high, cut, shade(upper, light), side);
+            }
             if (cut > low) {
                 int under = Materials.under(block);
                 wall(x0, z0, x1, z1, cut, low, shade(under >= Materials.OAK_LEAVES ? colour & 0xFFFFFF : 0xFFFFFF, light), under);
