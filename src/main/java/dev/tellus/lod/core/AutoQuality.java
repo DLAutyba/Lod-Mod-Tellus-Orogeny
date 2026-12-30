@@ -5,7 +5,7 @@ package dev.tellus.lod.core;
  * It changes by small steps and rarely, so that the land does not keep being made anew.
  */
 public final class AutoQuality {
-    public static final double LEAST = 2.5, START = 3.0, MOST = 6.0;
+    public static final double LEAST = 2.5, START = 3.0, MOST = 8.0;
     /** The most a large screen adds, see {@link #forScreen}. */
     public static final double MOST_FOR_SCREEN = 1.6;
     /** How many pixels high the picture is that the sharpness is meant for: 1080 of a screen at the usual field of view. */

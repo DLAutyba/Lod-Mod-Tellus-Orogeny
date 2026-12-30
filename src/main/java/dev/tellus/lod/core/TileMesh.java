@@ -21,6 +21,8 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
      */
     private static final double RELIEF = 0.7;
     private static final int ROCK = 0x7C7A74;
+    /** How much of the slope's light a top with a picture gets; how much a corner darkens per neighbour; the foot. */
+    private static final double TEXTURED_RELIEF = 0.35, SHUT = 0.11, FOOT = 0.76;
 
     public int vertices() {
         return rgb.length;
@@ -54,7 +56,7 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
         for (int j = 0; j < n; j++) {
             for (int i = 0; i < n; i++) {
                 int at = (j + 1) * w + i + 1;
-                float h = y[at], x0 = i * cell, x1 = x0 + cell, z0 = j * cell, z1 = z0 + cell;
+                float h = y[at];
                 min = Math.min(min, h);
                 max = Math.max(max, h);
                 double east = (y[at + 1] - y[at - 1]) / (2.0 * cell), south = (y[at + w] - y[at - w]) / (2.0 * cell);
@@ -63,21 +65,14 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
                 heights[j * n + i] = h;
                 // (A textured top is as the game shows it: evenly lit, the grain is in the picture.)
                 mats[j * n + i] = Materials.top(blocks[at]);
-                tops[j * n + i] = blocks[at] != 0 ? base[at] & 0xFFFFFF : shade(base[at], (1 + RELIEF * (light(east, south) - 1)) * grain);
-                // The sides to the east and to the south; those to the west and north belong to the cell over there.
-                float e = y[at + 1], so = y[at + w];
-                if (e != h) {
-                    int owner = e < h ? at : at + 1;
-                    // (A tall wall of something without a picture is rock in worked-out land; in real it is what it is.)
-                    b.side(x1, z0, x1, z1, h, e, base[owner], blocks[owner], real != null && real.real[owner] ? Float.MAX_VALUE : cliff, SIDE_X);
-                }
-                if (so != h) {
-                    int owner = so < h ? at : at + w;
-                    b.side(x0, z1, x1, z1, h, so, base[owner], blocks[owner], real != null && real.real[owner] ? Float.MAX_VALUE : cliff, SIDE_Z);
-                }
+                // (A picture gets a little of it too, or hills look flat from above; in steps, so that alike still merge.)
+                tops[j * n + i] = blocks[at] == 0 ? shade(base[at], (1 + RELIEF * (light(east, south) - 1)) * grain)
+                        : (base[at] & TerrainSource.WATER) != 0 ? base[at] & 0xFFFFFF
+                        : shade(base[at], Math.min(1.08, Math.round((1 + TEXTURED_RELIEF * (light(east, south) - 1)) * 24) / 24.0));
             }
         }
-        tops(b, heights, tops, mats, cell);
+        sides(b, y, base, blocks, real, cell, cliff);
+        tops(b, heights, tops, mats, cell <= TerrainSource.BLOCK_CELL ? corners(y, base) : null, cell);
         // Grass and flowers, only where a cell is hardly more than a block: farther out they are smaller than a pixel.
         if (cell <= 2) {
             for (int j = 0; j < n; j++) {
@@ -123,6 +118,62 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
         return new TileMesh(b.positions(), b.colours(), b.materials(), min - depth, max, floors);
     }
 
+    /**
+     * The sides to the east and to the south of every cell (those to the west and north belong to the cell over there),
+     * alike ones in a row as one face.
+     */
+    private static void sides(Builder b, float[] y, int[] base, int[] blocks, RealChunks.Cover real, int cell, float cliff) {
+        int n = TileKey.QUADS, w = TileGrid.WIDTH;
+        for (int way = 0; way < 2; way++) {
+            // Eastern faces run south along a line of cells, southern ones run east.
+            int across = way == 0 ? 1 : w, along = way == 0 ? w : 1;
+            for (int line = 0; line < n; line++) {
+                for (int from = 0, to; from < n; from = to) {
+                    int at = w + 1 + line * across + from * along;
+                    float h = y[at], o = y[at + across];
+                    to = from + 1;
+                    if (h == o) continue;
+                    int owner = o < h ? at : at + across;
+                    boolean as = real != null && real.real[owner];
+                    for (; to < n; to++) {
+                        int next = w + 1 + line * across + to * along;
+                        int own = o < h ? next : next + across;
+                        if (y[next] != h || y[next + across] != o || base[own] != base[owner] || blocks[own] != blocks[owner]
+                                || (real != null && real.real[own]) != as) break;
+                    }
+                    float edge = (line + 1) * cell, a = from * cell, c = to * cell;
+                    // (A tall wall of something without a picture is rock in worked-out land; in real it is what it is.)
+                    float rock = as ? Float.MAX_VALUE : cliff;
+                    if (way == 0) b.side(edge, a, edge, c, h, o, base[owner], blocks[owner], rock, SIDE_X);
+                    else b.side(a, edge, c, edge, h, o, base[owner], blocks[owner], rock, SIDE_Z);
+                }
+            }
+        }
+    }
+
+    /**
+     * For every cell how shut in each corner of its top is by higher cells beside it, as the game darkens its blocks:
+     * two bits for each of the corners north-west, south-west, south-east, north-east.
+     */
+    private static int[] corners(float[] y, int[] base) {
+        int n = TileKey.QUADS, w = TileGrid.WIDTH;
+        int[] out = new int[n * n];
+        int[] dx = {-1, -1, 1, 1}, dz = {-1, 1, 1, -1};
+        for (int j = 0; j < n; j++) {
+            for (int i = 0; i < n; i++) {
+                int at = (j + 1) * w + i + 1;
+                if ((base[at] & TerrainSource.WATER) != 0) continue;
+                float h = y[at] + 0.5f;
+                for (int c = 0; c < 4; c++) {
+                    boolean a = y[at + dx[c]] > h, b = y[at + dz[c] * w] > h;
+                    int shut = a && b ? 3 : (a ? 1 : 0) + (b ? 1 : 0) + (y[at + dz[c] * w + dx[c]] > h ? 1 : 0);
+                    out[j * n + i] |= shut << c * 2;
+                }
+            }
+        }
+        return out;
+    }
+
     /** The crowns and trunks of real chunks: a box for each cell, without the faces that the next one covers. */
     private static float crowns(Builder b, RealChunks.Cover c, float[] y, int cell) {
         int n = TileKey.QUADS, w = TileGrid.WIDTH;
@@ -154,7 +205,7 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
     }
 
     /** The tops, those alike and beside each other as one: open water is then a few faces instead of hundreds. */
-    private static void tops(Builder b, float[] y, int[] rgb, int[] mat, int cell) {
+    private static void tops(Builder b, float[] y, int[] rgb, int[] mat, int[] shut, int cell) {
         int n = TileKey.QUADS;
         boolean[] done = new boolean[n * n];
         for (int j = 0; j < n; j++) {
@@ -163,12 +214,21 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
                 if (done[at]) continue;
                 float h = y[at];
                 int colour = rgb[at], block = mat[at], wide = 1, deep = 1;
-                while (i + wide < n && !done[at + wide] && y[at + wide] == h && rgb[at + wide] == colour && mat[at + wide] == block) wide++;
+                if (shut != null && shut[at] != 0) {
+                    // (Shaded in its corners: a face of its own.)
+                    float x0 = i * cell, x1 = x0 + cell, z0 = j * cell, z1 = z0 + cell;
+                    int c = shut[at];
+                    b.shaded(x0, h, z0, x0, h, z1, x1, h, z1, x1, h, z0, corner(colour, c), corner(colour, c >> 2),
+                            corner(colour, c >> 4), corner(colour, c >> 6), block);
+                    done[at] = true;
+                    continue;
+                }
+                while (i + wide < n && !done[at + wide] && (shut == null || shut[at + wide] == 0) && y[at + wide] == h && rgb[at + wide] == colour && mat[at + wide] == block) wide++;
                 grow:
                 for (; j + deep < n; deep++) {
                     for (int k = 0; k < wide; k++) {
                         int under = at + deep * n + k;
-                        if (done[under] || y[under] != h || rgb[under] != colour || mat[under] != block) break grow;
+                        if (done[under] || shut != null && shut[under] != 0 || y[under] != h || rgb[under] != colour || mat[under] != block) break grow;
                     }
                 }
                 for (int d = 0; d < deep; d++) java.util.Arrays.fill(done, at + d * n, at + d * n + wide, true);
@@ -176,6 +236,10 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
                 b.quad(x0, h, z0, x0, h, z1, x1, h, z1, x1, h, z0, colour, block);
             }
         }
+    }
+
+    private static int corner(int colour, int shut) {
+        return shade(colour, 1 - SHUT * (shut & 3));
     }
 
     /** A steady brightness of a cell, a few percent either way. */
@@ -220,15 +284,24 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
             int side = Materials.side(block);
             // (The side of grass is earth with a fringe in the colour of the biome: the shader gets that colour unlit
             // and lights the two by the way the side is turned.)
+            boolean foot = cut <= low;
             if (side == Materials.GRASS_SIDE) {
                 wall(x0, z0, x1, z1, high, cut, colour & 0xFFFFFF, light == SIDE_X ? Materials.GRASS_SIDE : Materials.GRASS_SIDE_Z);
+            } else if (foot) {
+                footed(x0, z0, x1, z1, high, cut, shade(upper, light), side);
             } else {
                 wall(x0, z0, x1, z1, high, cut, shade(upper, light), side);
             }
             if (cut > low) {
                 int under = Materials.under(block);
-                wall(x0, z0, x1, z1, cut, low, shade(under >= Materials.OAK_LEAVES ? colour & 0xFFFFFF : 0xFFFFFF, light), under);
+                footed(x0, z0, x1, z1, cut, low, shade(under >= Materials.OAK_LEAVES ? colour & 0xFFFFFF : 0xFFFFFF, light), under);
             }
+        }
+
+        /** A wall that stands on the ground: darker at its foot. */
+        private void footed(float x0, float z0, float x1, float z1, float from, float to, int colour, int block) {
+            int dim = shade(colour, FOOT);
+            shaded(x0, from, z0, x0, to, z0, x1, to, z1, x1, from, z1, colour, dim, dim, colour, block);
         }
 
         private void wall(float x0, float z0, float x1, float z1, float from, float to, int colour, int block) {
@@ -237,15 +310,21 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
 
         void quad(float ax, float ay, float az, float bx, float by, float bz, float cx, float cy, float cz,
                   float dx, float dy, float dz, int colour, int block) {
+            shaded(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, colour, colour, colour, colour, block);
+        }
+
+        /** A quad with a colour at each corner. */
+        void shaded(float ax, float ay, float az, float bx, float by, float bz, float cx, float cy, float cz,
+                    float dx, float dy, float dz, int a, int b, int c, int d, int block) {
             if (at + 4 > rgb.length) {
                 pos = java.util.Arrays.copyOf(pos, pos.length * 2);
                 rgb = java.util.Arrays.copyOf(rgb, rgb.length * 2);
                 mat = java.util.Arrays.copyOf(mat, mat.length * 2);
             }
-            add(ax, ay, az, colour, block);
-            add(bx, by, bz, colour, block);
-            add(cx, cy, cz, colour, block);
-            add(dx, dy, dz, colour, block);
+            add(ax, ay, az, a, block);
+            add(bx, by, bz, b, block);
+            add(cx, cy, cz, c, block);
+            add(dx, dy, dz, d, block);
         }
 
         /**
