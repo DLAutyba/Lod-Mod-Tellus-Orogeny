@@ -90,7 +90,7 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
             int i = t * TileGrid.Trees.EACH;
             int x = trees.at[i], z = trees.at[i + 1], foot = trees.at[i + 2], tree = trees.at[i + 3], colour = trees.at[i + 4];
             if (cell <= TerrainSource.SHAPE_CELL) {
-                max = Math.max(max, b.tree(source.tree(tree), x, foot, z, colour));
+                max = Math.max(max, b.tree(source.treeFaces(tree), x, foot, z, colour));
             } else {
                 float[] crown = source.crown(tree);
                 if (crown != null) max = Math.max(max, b.outline(crown, x, foot, z, colour, cell, tree));
@@ -370,36 +370,28 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
         }
 
         /**
-         * A tree with its foot on the block at x, y, z: of every block the faces that no other block of the tree
-         * covers. Returns the height of its top.
+         * A tree with its foot on the block at x, y, z, by its faces (of {@link TreeFaces}). Returns the height of its
+         * top.
          */
-        float tree(int[] blocks, int x, int y, int z, int colour) {
-            int each = TerrainSource.TREE_BLOCK;
-            java.util.HashSet<Integer> whole = new java.util.HashSet<>(blocks.length);
-            for (int i = 0; i < blocks.length; i += each) {
-                if (blocks[i + 4] == 0) whole.add(spot(blocks[i], blocks[i + 1], blocks[i + 2]));
-            }
+        float tree(int[] faces, int x, int y, int z, int colour) {
             float top = y;
-            for (int i = 0; i < blocks.length; i += each) {
-                int dx = blocks[i], dy = blocks[i + 1], dz = blocks[i + 2], material = blocks[i + 3];
-                float in = blocks[i + 4] / 16f;
-                float x0 = x + dx + in, x1 = x + dx + 1 - in, y0 = y + dy, y1 = y + dy + 1, z0 = z + dz + in, z1 = z + dz + 1 - in;
+            for (int i = 0; i < faces.length; i += TreeFaces.EACH) {
+                float x0 = x + faces[i + 1] / 16f, y0 = y + faces[i + 2] / 16f, z0 = z + faces[i + 3] / 16f;
+                float x1 = x + faces[i + 4] / 16f, y1 = y + faces[i + 5] / 16f, z1 = z + faces[i + 6] / 16f;
+                int material = faces[i + 7];
                 // (Logs have the colours of their pictures; leaves are grey in them.)
                 int c = material >= Materials.OAK_LOG || material == Materials.CHERRY_LEAVES ? 0xFFFFFF : colour;
                 top = Math.max(top, y1);
-                boolean open = in > 0;
-                if (open || !whole.contains(spot(dx, dy + 1, dz))) quad(x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0, c, material);
-                if (open || !whole.contains(spot(dx, dy - 1, dz))) quad(x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, shade(c, 0.5), material);
-                if (open || !whole.contains(spot(dx + 1, dy, dz))) wall(x1, z0, x1, z1, y1, y0, shade(c, 0.62), material);
-                if (open || !whole.contains(spot(dx - 1, dy, dz))) wall(x0, z1, x0, z0, y1, y0, shade(c, 0.62), material);
-                if (open || !whole.contains(spot(dx, dy, dz + 1))) wall(x1, z1, x0, z1, y1, y0, shade(c, 0.8), material);
-                if (open || !whole.contains(spot(dx, dy, dz - 1))) wall(x0, z0, x1, z0, y1, y0, shade(c, 0.8), material);
+                switch (faces[i]) {
+                    case TreeFaces.UP -> quad(x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0, c, material);
+                    case TreeFaces.DOWN -> quad(x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, shade(c, 0.5), material);
+                    case TreeFaces.EAST -> wall(x1, z0, x1, z1, y1, y0, shade(c, 0.62), material);
+                    case TreeFaces.WEST -> wall(x0, z1, x0, z0, y1, y0, shade(c, 0.62), material);
+                    case TreeFaces.SOUTH -> wall(x1, z1, x0, z1, y1, y0, shade(c, 0.8), material);
+                    default -> wall(x0, z0, x1, z0, y1, y0, shade(c, 0.8), material);
+                }
             }
             return top;
-        }
-
-        private static int spot(int x, int y, int z) {
-            return (x + 64) << 16 | (y + 64) << 8 | (z + 64);
         }
 
         /** Two crossed faces on the block at x, y, z. */

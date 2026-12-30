@@ -79,7 +79,7 @@ public final class LodClient {
     /** Past this zoom, what is out of view is kept only as fine as the first picture: the memory is for what is seen. */
     private static final double NARROW_ZOOM = 2;
     /** How much is made fine beyond each side of the screen, as a part of half its width. */
-    private static final double OVERSCAN = 0.3;
+    private static final double OVERSCAN = 0.15;
     private static final ZoomSharpness SHARPNESS = new ZoomSharpness();
     private static final AutoQuality QUALITY = new AutoQuality();
     /** MB for squares on the video card when it sets itself; 0 until asked. */

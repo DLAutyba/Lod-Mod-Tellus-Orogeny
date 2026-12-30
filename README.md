@@ -1,34 +1,79 @@
-# Lod-Mod-Tellus-Orogeny (Tellus LOD)
+# Tellus LOD
 
-Дальний ландшафт (LOD) для [Tellus Orogeny](https://github.com/DLAutyba/tellus-orogeny): Minecraft 1.21.1, NeoForge.
-Рельеф считается прямо из генератора, без генерации чанков.
+Far terrain (LOD) for [Tellus Orogeny](https://github.com/DLAutyba/tellus-orogeny) on **Minecraft 1.21.1 / NeoForge**.
+The land is worked out straight from the generator, without generating chunks.
 
-Состояние: 0.25.0, ранняя основа.
+> **Status: experimental test mod (0.26.0).** A small "child" project of Tellus Orogeny by the same author, to try
+> out far terrain. It is not finished, may break, is slower and coarser than mature LOD mods, and is not a part of
+> the main mod. Back up worlds you care about. Описание по-русски: [docs/HANDOFF.md](docs/HANDOFF.md).
 
-- Работает в одиночной игре (и у хоста LAN), только в верхнем мире Tellus Orogeny.
-- Клавиша **K** включает и выключает, **F3** показывает счётчики (строки `Tellus LOD`).
-- Настройки: Mods → Tellus LOD → Config (дальность, потоки). Чёткость и видеопамять подбираются сами
-  (`auto_quality`); выключите, чтобы задать `sharpness` и `memory_mb` руками.
-  Дальность по умолчанию 32768 чанков, до 262144 экспериментально. Очень дальнее строится минутами
-  и без бинокля или зума почти неразличимо.
-- Посчитанное хранится в папке мира (`tellus_lod/`) и при следующем входе читается с диска.
-- Сначала весь вид строится черновиком (без рек и эрозии, вдвое реже), потом уточняется: в F3 `drafts` падает до 0.
-- Вдали дымка (`haze`, 0 — без неё) и по желанию кривизна мира (`curvature_radius`, например 2000). План: `docs/PLAN.md`.
-- Дальняя земля собрана из столбиков с плоскими верхушками: чем ближе, тем они мельче.
-- При зуме до 100× (зум-мод, подзорная труба) то, что в кадре и чуть за ним, строится подробнее, пока хватает
-  настройки видеопамяти; чем она больше, тем чётче зум. Остальное в это время грубее.
-- Вблизи и под зумом (клетки до 4 блоков) — те же блоки, что ставит генератор, с текстурами игры и ресурспака.
-- Деревья: вблизи блок в блок по формам Tellus, дальше (клетки по 4–8 блоков) — ступенчатыми кронами из блоков; в своих местах.
-- Цвета дальней земли сочнее (настройка `colour`), детализация растёт с разрешением экрана.
-- Там же — трава, папоротники и цветы: с той же густотой, что в игре, но не в тех же самых точках.
-- Закрытое горами не рисуется, но остаётся готовым (в F3 `hidden`).
-- Под водой, в лаве и в снегу дальний ландшафт не рисуется.
-- С большой высоты расчёт дальних плиток идёт быстрее, но самые крупные из них грубее, чем в 0.4.0.
-- Где игрок уже был, вдали показаны настоящие блоки: деревья, постройки, вырубки (папка мира `tellus_lod_chunks/`).
-- Где не был, деревья вдали условные: не на тех местах, где вырастут настоящие.
-- Пока нет: других генераторов, поддержки шейдеров.
+![Forest and mountains in the far terrain (0.25.0, cloud test, software rendering)](docs/images/0.25-forest-and-mountains.png)
 
-## Сборка
+## Versions it works with
 
-Нужна JDK 21: `./gradlew build`, готовый jar лежит в `build/libs`.
-`libs/tellus_orogeny-0.8.26.jar` нужен для сборки (MPL-2.0, тот же автор).
+| | |
+|---|---|
+| Minecraft | 1.21.1 |
+| NeoForge | 21.1.72 or newer (21.1); built with 21.1.269 |
+| Java | 21 |
+| Tellus Orogeny | 0.8.18 or newer; built and run with 0.8.26. With 0.8.18 the tests pass, the game was not run |
+
+Client side. Single player and the host of a LAN game, only in the overworld of a Tellus Orogeny world.
+
+## Download and install
+
+The jar is in [`dist/`](dist). Put it into `mods` next to Tellus Orogeny and remove older `tellus_lod` jars.
+
+- **K** turns the far terrain on and off, **F3** shows its counters (`Tellus LOD` lines).
+- Settings: Mods → Tellus LOD → Config, or `config/tellus_lod-client.toml`.
+
+## Features (current)
+
+- Own renderer and quadtree of tiles; distance 32768 chunks by default, up to 262144 (experimental)
+- A quick draft first, then the full picture; disk cache in the world's folder, with a size limit
+- Close by: the game's blocks and textures, trees block by block, grass and flowers
+- Real chunks: where you have been, the far land shows what is really there, buildings too
+- Finer through a zoom (up to 100×) and the spyglass
+- Sharpness and video memory set themselves
+- Land hidden behind mountains is not drawn; haze, optional world curvature, half or double resolution
+
+## What it does not do yet
+
+- Far from where you have been, trees and ground are worked out and differ from the real ones
+- Cells far away are several pixels large, not one; colours there are taken from one point (speckle)
+- Slow generation of new far land; it costs much FPS in software rendering (see [docs/PLAN.md](docs/PLAN.md))
+- No shaders support; Sodium, Iris, resource packs and long sessions are **not tested**
+- No other generators, no caves, no dedicated servers
+- FPS on real video cards has not been measured by the developer (there is none in the build machine)
+
+## Roadmap
+
+1. **Speed:** draw only the sides that can be seen, fewer draw calls, cheaper far trees
+2. **Sharpness:** smaller cells once they are cheap, averaged far colours, a real upscaler
+3. **Faster generation:** less work per point, later part of it on the video card
+4. **Fit with the game:** soft edge at the chunks, clouds, Sodium and Iris
+5. **Wider:** other generators, multiplayer, 3D detail (arches, overhangs, cave mouths)
+
+The analysis behind it: [docs/PLAN.md](docs/PLAN.md). History: [CHANGELOG.md](CHANGELOG.md).
+
+## Building
+
+Requires JDK 21.
+
+```
+./gradlew build                          # jar in build/libs
+./gradlew runClient -PquickWorld=<name>  # start straight into a world of run/saves
+```
+
+## Credits
+
+- Made by DLAutyba with the help of Claude (Anthropic), which wrote the code.
+- Visual goals taken from what Voxy, Distant Horizons and SeedGen Vulkanite show and describe. **This mod contains
+  no code of theirs**; all rights to them belong to their authors.
+- `libs/tellus_orogeny-*.jar` is Tellus Orogeny (MPL-2.0, same author), used to build against.
+
+## License
+
+Copyright (c) 2026 DLAutyba. All rights reserved (for now, while the mod is a test).
+
+Minecraft is a trademark of Mojang AB. This project is not affiliated with Mojang or Microsoft.

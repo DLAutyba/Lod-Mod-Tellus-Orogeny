@@ -378,6 +378,25 @@ class LodCoreTest {
     }
 
     @Test
+    void joinedTreeFacesCoverTheSame() {
+        // Two by two by two leaves: 24 faces of a block each become six of four.
+        int[] blocks = new int[8 * 5];
+        for (int i = 0; i < 8; i++) {
+            blocks[i * 5] = i & 1;
+            blocks[i * 5 + 1] = i >> 1 & 1;
+            blocks[i * 5 + 2] = i >> 2;
+            blocks[i * 5 + 3] = Materials.OAK_LEAVES;
+        }
+        int[] f = dev.tellus.lod.core.TreeFaces.of(blocks);
+        assertTrue(f.length == 6 * dev.tellus.lod.core.TreeFaces.EACH, "faces " + f.length / 8);
+        for (int i = 0; i < f.length; i += 8) {
+            long area = 1;
+            for (int k = 0; k < 3; k++) area *= Math.max(1, f[i + 4 + k] - f[i + 1 + k]);
+            assertTrue(area == 32 * 32, "area " + area);
+        }
+    }
+
+    @Test
     void meshFromTheEngine() {
         TellusSource source = new TellusSource(new TerrainEngine(12345L, EngineSettings.defaults()));
         for (int level = 2; level <= 8; level += 3) { // one level per way of reading

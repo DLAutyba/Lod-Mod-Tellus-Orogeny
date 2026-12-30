@@ -45,6 +45,11 @@ public interface TerrainSource {
             return new int[0];
         }
 
+        /** The faces of {@link #tree}, as {@link TreeFaces} makes them; a source may keep them. */
+        default int[] treeFaces(int tree) {
+            return TreeFaces.of(tree(tree));
+        }
+
         void read(int x, int z, int cell, Point out);
 
         /** Called when a square is finished: what was remembered for it alone can be let go. */

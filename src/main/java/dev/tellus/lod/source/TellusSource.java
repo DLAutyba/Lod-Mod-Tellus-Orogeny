@@ -10,6 +10,7 @@ import dev.tellus.lod.TellusLod;
 import dev.tellus.lod.core.Materials;
 import dev.tellus.lod.core.TileGrid;
 import dev.tellus.lod.core.TileKey;
+import dev.tellus.lod.core.TreeFaces;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.biome.Biome;
@@ -18,6 +19,8 @@ import dev.tellus.world.EngineSeed;
 import dev.tellus.world.TellusChunkGenerator;
 import net.minecraft.server.level.ServerLevel;
 
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 /**
@@ -39,6 +42,7 @@ public final class TellusSource implements TerrainSource {
     private static final int SAND = 0xD6CB98;
     /** Up to this spacing single crowns are shown. */
     static final int CROWN_CELL = 8;
+    private static final Map<Integer, int[]> TREE_FACES = new ConcurrentHashMap<>();
 
     /**
      * From this spacing on each thread asks an engine of its own: on the shared one they stand in line for each
@@ -170,6 +174,12 @@ public final class TellusSource implements TerrainSource {
             @Override
             public int[] tree(int tree) {
                 return blocksOf(tree);
+            }
+
+            @Override
+            public int[] treeFaces(int tree) {
+                // (A few thousand shapes at most, each worked out once.)
+                return TREE_FACES.computeIfAbsent(tree, t -> TreeFaces.of(blocksOf(t)));
             }
 
             @Override
