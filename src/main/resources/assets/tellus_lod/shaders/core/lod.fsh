@@ -29,9 +29,15 @@ void main() {
     vec3 colour = vertexColor.rgb;
     // (A tree of the far land stands aside where the game has chunks: there it has its own, in other places.)
     if (tree == 1 && flatDistance < LodTrees) discard;
+    // Which way the face looks.
+    vec3 n = abs(cross(dFdx(place), dFdy(place)));
+    n /= max(length(n), 1e-9);
+    // Where a block is only a few pixels, the dark sides of the steps make stripes and dirt of a slope: there they are
+    // lit more like the tops. (Close by they stay as the game has them.) Blocks to a pixel: 0.3 begins, 1.5 is full.
+    float small = smoothstep(0.3, 1.5, min(length(dFdx(place)), length(dFdy(place))));
+    float lift = n.y > max(n.x, n.z) || kind == 2 ? 1.0 : mix(1.0, n.x > n.z ? 1.4 : 1.15, small);
     if (kind > 0) {
         // Which way the face looks tells which two of the three run across its picture.
-        vec3 n = abs(cross(dFdx(place), dFdy(place)));
         // (A plant is two faces from corner to corner: along both, x runs across the picture.)
         bool plant = kind == 2;
         vec2 p = plant ? vec2(place.x, -place.y) : n.y > max(n.x, n.z) ? place.xz : n.x > n.z ? vec2(place.z, -place.y) : vec2(place.x, -place.y);
@@ -46,6 +52,7 @@ void main() {
             colour = mix(bare * texel.rgb, vertexColor.rgb * fringe.rgb, fringe.a);
         }
     }
+    colour *= lift;
     // Far land in richer colours; by the chunks as the game has them, so that no seam shows.
     float rich = mix(1.0, LodRich, smoothstep(LodRange.x, 2.0 * LodRange.x + 64.0, flatDistance));
     colour = clamp(mix(vec3(dot(colour, vec3(0.299, 0.587, 0.114))), colour, rich), 0.0, 1.0);
