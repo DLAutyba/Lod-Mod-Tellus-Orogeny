@@ -34,6 +34,11 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
     }
 
     public static TileMesh build(TileKey key, TileGrid grid, TerrainSource.Reader source) {
+        return build(key, grid, source, null);
+    }
+
+    /** {@code real}: what of the grid comes from chunks of the game, or null for none. */
+    public static TileMesh build(TileKey key, TileGrid grid, TerrainSource.Reader source, RealChunks.Cover real) {
         int n = TileKey.QUADS, cell = key.cell(), w = TileGrid.WIDTH;
         float[] y = grid.y();
         int[] base = grid.rgb();
@@ -63,11 +68,12 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
                 float e = y[at + 1], so = y[at + w];
                 if (e != h) {
                     int owner = e < h ? at : at + 1;
-                    b.side(x1, z0, x1, z1, h, e, base[owner], blocks[owner], cliff, SIDE_X);
+                    // (A tall wall of something without a picture is rock in worked-out land; in real it is what it is.)
+                    b.side(x1, z0, x1, z1, h, e, base[owner], blocks[owner], real != null && real.real[owner] ? Float.MAX_VALUE : cliff, SIDE_X);
                 }
                 if (so != h) {
                     int owner = so < h ? at : at + w;
-                    b.side(x0, z1, x1, z1, h, so, base[owner], blocks[owner], cliff, SIDE_Z);
+                    b.side(x0, z1, x1, z1, h, so, base[owner], blocks[owner], real != null && real.real[owner] ? Float.MAX_VALUE : cliff, SIDE_Z);
                 }
             }
         }
@@ -95,6 +101,7 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
                 if (crown != null) max = Math.max(max, b.outline(crown, x, foot, z, colour, cell, tree));
             }
         }
+        if (real != null) max = Math.max(max, crowns(b, real, y, cell));
         b.flag = 0;
         float[] floors = new float[PIECES * PIECES];
         java.util.Arrays.fill(floors, Float.MAX_VALUE);
@@ -114,6 +121,36 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
             b.skirt(far, a, far, c, east, depth, base[(i + 1) * w + n], blocks[(i + 1) * w + n], SIDE_X);
         }
         return new TileMesh(b.positions(), b.colours(), b.materials(), min - depth, max, floors);
+    }
+
+    /** The crowns and trunks of real chunks: a box for each cell, without the faces that the next one covers. */
+    private static float crowns(Builder b, RealChunks.Cover c, float[] y, int cell) {
+        int n = TileKey.QUADS, w = TileGrid.WIDTH;
+        float max = -Float.MAX_VALUE;
+        for (int j = 0; j < n; j++) {
+            for (int i = 0; i < n; i++) {
+                int at = (j + 1) * w + i + 1;
+                float from = c.from[at], to = c.to[at];
+                if (!c.real[at] || to <= y[at]) continue;
+                max = Math.max(max, to);
+                float x0 = i * cell, x1 = x0 + cell, z0 = j * cell, z1 = z0 + cell;
+                int leaf = c.leaf[at] & 255, stem = c.stem[at] & 255, rgb = c.rgb[at];
+                b.quad(x0, to, z0, x0, to, z1, x1, to, z1, x1, to, z0, rgb, leaf);
+                if (from > y[at]) {
+                    b.quad(x0, from, z0, x1, from, z0, x1, from, z1, x0, from, z1, shade(rgb, 0.5), leaf);
+                    if (stem != Materials.NONE) b.box(x0, y[at], z0, x1, from, z1, 0xFFFFFF, stem, false);
+                }
+                if (!covered(c, at + 1, from, to)) b.wall(x1, z0, x1, z1, to, from, shade(rgb, 0.62), leaf);
+                if (!covered(c, at - 1, from, to)) b.wall(x0, z1, x0, z0, to, from, shade(rgb, 0.62), leaf);
+                if (!covered(c, at + w, from, to)) b.wall(x1, z1, x0, z1, to, from, shade(rgb, 0.8), leaf);
+                if (!covered(c, at - w, from, to)) b.wall(x0, z0, x1, z0, to, from, shade(rgb, 0.8), leaf);
+            }
+        }
+        return max;
+    }
+
+    private static boolean covered(RealChunks.Cover c, int at, float from, float to) {
+        return c.real[at] && c.to[at] > c.from[at] && c.from[at] <= from && c.to[at] >= to;
     }
 
     /** The tops, those alike and beside each other as one: open water is then a few faces instead of hundreds. */

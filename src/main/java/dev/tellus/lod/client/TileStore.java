@@ -7,6 +7,7 @@ import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.tellus.lod.TellusLod;
+import dev.tellus.lod.core.RealChunks;
 import dev.tellus.lod.core.Selection;
 import dev.tellus.lod.core.TerrainSource;
 import dev.tellus.lod.core.TileCache;
@@ -89,8 +90,18 @@ final class TileStore implements AutoCloseable {
     private long bytes, made, dropped;
     private double buildMillis;
 
-    TileStore(TerrainSource source, TileCache cache, int threads) {
+    /** What the chunks of the game look like; laid over the squares worked out. */
+    private final RealChunks real;
+    /** Squares that show a chunk seen anew since they were made, and since when. */
+    private final Map<TileKey, Long> stale = new ConcurrentHashMap<>();
+    /** A square is made again only so long after the first news of it: chunks come by the hundred. */
+    private static final long SETTLE_NANOS = 1_500_000_000L, SAVE_NANOS = 20_000_000_000L;
+    private long savedAt = System.nanoTime();
+    private final AtomicBoolean saving = new AtomicBoolean();
+
+    TileStore(TerrainSource source, TileCache cache, RealChunks real, int threads) {
         this.cache = cache;
+        this.real = real;
         this.threads = threads;
         this.readers = ThreadLocal.withInitial(source::reader);
         for (int i = 0; i < threads; i++) {
@@ -129,6 +140,11 @@ final class TileStore implements AutoCloseable {
         synchronized (queue) {
             queue.clear();
             for (Selection.Want w : want) queue.add(new Job(w.key(), !tiles.containsKey(w.key())));
+            long now = System.nanoTime();
+            stale.keySet().removeIf(k -> !tiles.containsKey(k) && !working.contains(k));
+            stale.forEach((k, since) -> {
+                if (now - since > SETTLE_NANOS && tiles.containsKey(k)) queue.addFirst(new Job(k, false));
+            });
             arrived.forEach(working::remove);
             arrived.clear();
             queue.notifyAll();
@@ -153,11 +169,13 @@ final class TileStore implements AutoCloseable {
                 TileKey key = job.key();
                 try {
                     long start = System.nanoTime();
+                    stale.remove(key); // (news from now on is for the next making)
                     TileGrid grid = cache == null ? null : cache.load(key);
                     boolean draft = grid == null && job.draft();
                     if (grid != null) read.incrementAndGet();
                     else grid = sample(key, draft);
-                    TileMesh mesh = TileMesh.build(key, grid, readers.get());
+                    RealChunks.Cover cover = real.apply(key, grid);
+                    TileMesh mesh = TileMesh.build(key, grid, readers.get(), cover);
                     double millis = (System.nanoTime() - start) / 1e6;
                     synchronized (this) {
                         buildMillis = buildMillis == 0 ? millis : buildMillis * 0.95 + millis * 0.05;
@@ -203,6 +221,42 @@ final class TileStore implements AutoCloseable {
             }
         }
         return grid;
+    }
+
+    /** Takes in what a chunk of the game looks like; the squares that show it are made again in a moment. */
+    void chunk(int chunkX, int chunkZ, RealChunks.Chunk chunk) {
+        if (!real.put(chunkX, chunkZ, chunk)) return;
+        int x = chunkX << 4, z = chunkZ << 4;
+        long now = System.nanoTime();
+        for (int level = 0; 1 << level <= RealChunks.MOST_CELL; level++) {
+            int cell = TileKey.FINEST_CELL << level, size = TileKey.QUADS * cell;
+            // (A square reads one point before its edge and one past it.)
+            for (int i = Math.floorDiv(x - cell, size); i <= Math.floorDiv(x + 15 + cell, size); i++) {
+                for (int j = Math.floorDiv(z - cell, size); j <= Math.floorDiv(z + 15 + cell, size); j++) {
+                    stale.putIfAbsent(new TileKey(level, i, j), now);
+                }
+            }
+        }
+    }
+
+    /** Now and then writes what was seen of the chunks, away from the render thread. */
+    void keep() {
+        if (System.nanoTime() - savedAt < SAVE_NANOS || !saving.compareAndSet(false, true)) return;
+        savedAt = System.nanoTime();
+        Thread t = new Thread(() -> {
+            save();
+            saving.set(false);
+        }, "Tellus LOD save");
+        t.setPriority(Thread.MIN_PRIORITY);
+        t.start();
+    }
+
+    private void save() {
+        try {
+            real.save();
+        } catch (IOException | RuntimeException e) {
+            if (warned.compareAndSet(false, true)) TellusLod.LOGGER.warn("Chunks cannot be kept on disk", e);
+        }
     }
 
     void upload(long frame, int millis) {
@@ -282,6 +336,7 @@ final class TileStore implements AutoCloseable {
             for (Built b; (b = built.poll()) != null; ) b.free();
         }
         palette.places.close();
+        save();
         // (Not interrupting: that would break a file being written. Threads stop after their square.)
         synchronized (queue) {
             queue.clear();

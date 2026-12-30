@@ -13,6 +13,7 @@ import dev.tellus.lod.core.TileGrid;
 import dev.tellus.lod.core.TileKey;
 import dev.tellus.lod.core.TileMesh;
 import dev.tellus.lod.source.TellusSource;
+import dev.tellus.lod.core.RealChunks;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -344,6 +345,36 @@ class LodCoreTest {
         }
         assertTrue(total > 0 && total <= 40_000 + 40_000 / 8 + 20_000, "bytes " + total);
         assertTrue(cache.load(new TileKey(6, 59, 0)) != null, "the newest stays");
+    }
+
+    @Test
+    void realChunksLieOverTheSquare(@TempDir Path root) throws Exception {
+        TellusSource source = new TellusSource(new TerrainEngine(12345L, EngineSettings.defaults()));
+        TileKey key = new TileKey(0, 0, 0);
+        RealChunks.Chunk c = RealChunks.Chunk.empty();
+        java.util.Arrays.fill(c.y(), (short) 500);
+        java.util.Arrays.fill(c.mat(), (short) Materials.cell(1, 2));
+        c.from()[17] = 503;
+        c.to()[17] = 506;
+        c.leaf()[17] = (byte) Materials.OAK_LEAVES;
+        c.stem()[17] = (byte) Materials.OAK_LOG;
+        RealChunks real = new RealChunks(root);
+        assertTrue(real.put(0, 0, c), "new");
+        assertTrue(!real.put(0, 0, c), "no news the second time");
+        real.save();
+        real = new RealChunks(root);
+        assertTrue(real.get(0, 0) != null && real.get(0, 0).to()[17] == 506 && real.get(5, 5) == null, "read back");
+        TileGrid grid = TileGrid.sample(key, source.reader());
+        grid.trees().add(1, 1, 500, 0, 0);
+        grid.trees().add(25, 25, 500, 0, 0);
+        int trees = grid.trees().count;
+        RealChunks.Cover cover = real.apply(key, grid);
+        int at = 2 * TileGrid.WIDTH + 2; // (the column at 1, 1)
+        assertTrue(cover != null && cover.real[at] && grid.y()[at] == 500 && cover.to[at] == 506, "laid over");
+        assertTrue(grid.trees().count < trees, "worked-out trees of the chunk go");
+        TileMesh mesh = TileMesh.build(key, grid, source.reader(), cover);
+        assertTrue(mesh.maxY() >= 506, "the crown is drawn: " + mesh.maxY());
+        assertTrue(real.apply(new TileKey(5, 0, 0), grid) == null, "not for coarse squares");
     }
 
     @Test

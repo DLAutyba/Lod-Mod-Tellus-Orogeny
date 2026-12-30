@@ -49,6 +49,10 @@ import net.neoforged.neoforge.client.event.ViewportEvent;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 import net.neoforged.neoforge.common.NeoForge;
+import dev.tellus.lod.core.RealChunks;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.neoforged.neoforge.event.level.ChunkEvent;
 import org.joml.Matrix4f;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL;
@@ -56,6 +60,7 @@ import org.lwjgl.opengl.GL11;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -102,6 +107,11 @@ public final class LodClient {
     /** How far a crown may reach over the edge of its square. */
     private static final int TREE_REACH = 14;
     private static TileStore store;
+    /** Chunks of the game not looked at yet. (Filled and emptied on the client's thread.) */
+    private static final ArrayDeque<LevelChunk> CHUNKS = new ArrayDeque<>();
+    private static final int MOST_CHUNKS_WAITING = 8000;
+    /** A tick gives this long to looking at chunks. */
+    private static final long CHUNK_NANOS = 2_000_000;
     private static Level storeLevel;
     private static long frame;
     private static int drawn, wanted, hidden;
@@ -126,7 +136,13 @@ public final class LodClient {
         NeoForge.EVENT_BUS.addListener(LodClient::fog);
         NeoForge.EVENT_BUS.addListener(LodClient::tick);
         NeoForge.EVENT_BUS.addListener(LodClient::debug);
-        NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut e) -> drop());
+        NeoForge.EVENT_BUS.addListener((ChunkEvent.Load e) -> chunk(e));
+        // (Once more when it goes: with what was built or cut meanwhile.)
+        NeoForge.EVENT_BUS.addListener((ChunkEvent.Unload e) -> chunk(e));
+        NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut e) -> {
+            drop();
+            CHUNKS.clear();
+        });
     }
 
     private static void shaders(RegisterShadersEvent event) {
@@ -141,6 +157,7 @@ public final class LodClient {
     }
 
     private static void tick(ClientTickEvent.Post event) {
+        readChunks();
         while (TOGGLE.consumeClick()) {
             boolean on = !LodConfig.ENABLED.get();
             LodConfig.ENABLED.set(on);
@@ -174,7 +191,7 @@ public final class LodClient {
                 TerrainSource source = TellusSource.of(server.overworld());
                 if (source != null) {
                     int threads = LodConfig.THREADS.get();
-                    store = new TileStore(source, LodConfig.DISK_CACHE.get() ? cache(server) : null,
+                    store = new TileStore(source, LodConfig.DISK_CACHE.get() ? cache(server) : null, real(server),
                             threads > 0 ? threads : threads(Runtime.getRuntime().availableProcessors()));
                 }
             }
@@ -192,6 +209,36 @@ public final class LodClient {
             TellusLod.LOGGER.warn("Far terrain will not be kept on disk", e);
             return null;
         }
+    }
+
+    private static RealChunks real(MinecraftServer server) {
+        try {
+            if (LodConfig.DISK_CACHE.get()) return new RealChunks(server.getWorldPath(LevelResource.ROOT).resolve("tellus_lod_chunks"));
+        } catch (IOException | RuntimeException e) {
+            TellusLod.LOGGER.warn("Chunks will not be kept on disk", e);
+        }
+        try {
+            return new RealChunks(null);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** A chunk of the game came or goes: it is looked at on the next ticks, a few at a time. */
+    private static void chunk(ChunkEvent event) {
+        if (event.getLevel() instanceof ClientLevel level && event.getChunk() instanceof LevelChunk chunk
+                && level.dimension() == Level.OVERWORLD && CHUNKS.size() < MOST_CHUNKS_WAITING) {
+            CHUNKS.add(chunk);
+        }
+    }
+
+    private static void readChunks() {
+        if (store == null) return;
+        long start = System.nanoTime();
+        for (LevelChunk c; System.nanoTime() - start < CHUNK_NANOS && (c = CHUNKS.poll()) != null; ) {
+            if (c.getLevel() == storeLevel) store.chunk(c.getPos().x, c.getPos().z, ChunkReader.read(storeLevel, c));
+        }
+        store.keep();
     }
 
     private static String version(String mod) {
