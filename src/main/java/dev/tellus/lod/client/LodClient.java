@@ -112,6 +112,7 @@ public final class LodClient {
     private static final int MOST_CHUNKS_WAITING = 8000;
     /** A tick gives this long to looking at chunks. */
     private static final long CHUNK_NANOS = 2_000_000;
+    private static int around;
     private static Level storeLevel;
     private static long frame;
     private static int drawn, wanted, hidden;
@@ -238,7 +239,22 @@ public final class LodClient {
         for (LevelChunk c; System.nanoTime() - start < CHUNK_NANOS && (c = CHUNKS.poll()) != null; ) {
             if (c.getLevel() == storeLevel) store.chunk(c.getPos().x, c.getPos().z, ChunkReader.read(storeLevel, c));
         }
+        lookAround();
         store.keep();
+    }
+
+    /**
+     * One more chunk around the player each tick, round and round: what was built or cut since it came is then seen
+     * too. (The game does not tell of chunks left behind by a jump.)
+     */
+    private static void lookAround() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.level != storeLevel || mc.level.dimension() != Level.OVERWORLD) return;
+        int reach = mc.options.getEffectiveRenderDistance(), side = 2 * reach + 1;
+        int i = around++ % (side * side);
+        LevelChunk c = mc.level.getChunkSource().getChunkNow(mc.player.chunkPosition().x + i % side - reach,
+                mc.player.chunkPosition().z + i / side - reach);
+        if (c != null) store.chunk(c.getPos().x, c.getPos().z, ChunkReader.read(storeLevel, c));
     }
 
     private static String version(String mod) {
