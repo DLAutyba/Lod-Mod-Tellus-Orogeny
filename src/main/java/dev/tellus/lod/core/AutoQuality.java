@@ -5,7 +5,7 @@ package dev.tellus.lod.core;
  * It changes by small steps and rarely, so that the land does not keep being made anew.
  */
 public final class AutoQuality {
-    public static final double LEAST = 2.0, START = 2.5, MOST = 6.0;
+    public static final double LEAST = 2.5, START = 3.0, MOST = 6.0;
     /** The most a large screen adds, see {@link #forScreen}. */
     public static final double MOST_FOR_SCREEN = 1.6;
     /** How many pixels high the picture is that the sharpness is meant for: 1080 of a screen at the usual field of view. */
@@ -46,8 +46,8 @@ public final class AutoQuality {
     public double update(double seconds, int fps, int cap, long bytes, long limit) {
         since += Math.min(seconds, 0.5);
         if (since < PAUSE) return detail;
-        // (Smooth comes first: finer only with frames to spare.)
-        double low = Math.min(55, cap * 0.75), enough = Math.min(90, cap * 0.9);
+        // (A game that runs well at sixty frames is fine enough to be made finer; below forty it is made coarser.)
+        double low = Math.min(40, cap * 0.65), enough = Math.min(58, cap * 0.9);
         double finer = Math.min(MOST, detail + STEP);
         // (The squares go by the square of the sharpness.)
         if ((bytes > limit * 9 / 10 || fps < low) && detail > LEAST) {

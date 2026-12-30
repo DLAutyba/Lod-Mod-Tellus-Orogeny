@@ -186,7 +186,8 @@ public final class LodClient {
     private static TileCache cache(MinecraftServer server) {
         try {
             return TileCache.open(server.getWorldPath(LevelResource.ROOT).resolve("tellus_lod"), TellusSource.fingerprint(server.overworld())
-                    + "|" + version("tellus_orogeny") + "|" + version(TellusLod.MODID));
+                    + "|" + version("tellus_orogeny") + "|" + version(TellusLod.MODID))
+                    .limit((long) LodConfig.DISK_MB.get() << 20);
         } catch (IOException | RuntimeException e) {
             TellusLod.LOGGER.warn("Far terrain will not be kept on disk", e);
             return null;
@@ -259,7 +260,9 @@ public final class LodClient {
             SHARPNESS.fit(detail, zoom, size, limit);
             // (Through a zoom the sharpness of the view has its own rule.)
             if (auto && zoom <= 1) {
-                Integer cap = mc.options.framerateLimit().get();
+                int cap = mc.options.framerateLimit().get();
+                // (With vertical sync no more frames come than the screen shows: that is then all there is to have.)
+                if (mc.options.enableVsync().get() && mc.getWindow().getRefreshRate() > 0) cap = Math.min(cap, mc.getWindow().getRefreshRate());
                 QUALITY.update((now - frameNanos) / 1e9, mc.getFps(), cap, size, limit);
             }
             frameNanos = now;

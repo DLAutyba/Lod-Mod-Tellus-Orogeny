@@ -333,6 +333,20 @@ class LodCoreTest {
     }
 
     @Test
+    void theDiskCacheKeepsToItsLimit(@TempDir Path root) throws Exception {
+        TellusSource source = new TellusSource(new TerrainEngine(12345L, EngineSettings.defaults()));
+        TileGrid grid = TileGrid.sample(new TileKey(6, 0, 0), source.reader());
+        TileCache cache = TileCache.open(root, "small").limit(40_000);
+        for (int x = 0; x < 60; x++) cache.save(new TileKey(6, x, 0), grid);
+        long total;
+        try (var files = java.nio.file.Files.walk(root)) {
+            total = files.filter(java.nio.file.Files::isRegularFile).mapToLong(f -> f.toFile().length()).sum();
+        }
+        assertTrue(total > 0 && total <= 40_000 + 40_000 / 8 + 20_000, "bytes " + total);
+        assertTrue(cache.load(new TileKey(6, 59, 0)) != null, "the newest stays");
+    }
+
+    @Test
     void meshFromTheEngine() {
         TellusSource source = new TellusSource(new TerrainEngine(12345L, EngineSettings.defaults()));
         for (int level = 2; level <= 8; level += 3) { // one level per way of reading

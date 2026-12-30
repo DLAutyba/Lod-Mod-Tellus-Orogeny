@@ -1,6 +1,12 @@
 package dev.tellus.lod.core;
 
 import java.io.BufferedInputStream;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.List;
+import java.util.Comparator;
+import java.util.ArrayList;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -25,9 +31,49 @@ public final class TileCache {
     private static final int MAGIC = 0x544C4F47; // "TLOG"
 
     private final Path dir;
+    /** Most bytes kept; past it the squares written longest ago go. */
+    private volatile long limit = Long.MAX_VALUE;
+    /** Written since the folder was last looked through. */
+    private final AtomicLong written = new AtomicLong();
+    private final AtomicBoolean trimming = new AtomicBoolean();
 
     private TileCache(Path dir) {
         this.dir = dir;
+    }
+
+    /**
+     * Keeps the folder under so many bytes from now on. It is looked through at once, and again whenever an eighth of
+     * the limit has been written: by the threads that save, never by the caller.
+     */
+    public TileCache limit(long bytes) {
+        limit = bytes;
+        written.set(bytes); // (due at the first square saved)
+        return this;
+    }
+
+    /** Deletes the squares written longest ago until what is left takes no more than nine tenths of the limit. */
+    void trim() throws IOException {
+        record Kept(Path file, long size, long time) {}
+        List<Kept> kept = new ArrayList<>();
+        long total = 0;
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(dir, "*.tile")) {
+            for (Path file : files) {
+                try {
+                    BasicFileAttributes a = Files.readAttributes(file, BasicFileAttributes.class);
+                    kept.add(new Kept(file, a.size(), a.lastModifiedTime().toMillis()));
+                    total += a.size();
+                } catch (NoSuchFileException gone) {
+                    // Deleted meanwhile.
+                }
+            }
+        }
+        if (total <= limit) return;
+        kept.sort(Comparator.comparingLong(Kept::time));
+        for (Kept k : kept) {
+            if (total <= limit / 10 * 9) break;
+            Files.deleteIfExists(k.file);
+            total -= k.size;
+        }
     }
 
     /**
@@ -114,7 +160,16 @@ public final class TileCache {
             } finally {
                 quick.end();
             }
+            long size = Files.size(temp);
             Files.move(temp, file(key), StandardCopyOption.REPLACE_EXISTING);
+            if (written.addAndGet(size) >= limit / 8 && trimming.compareAndSet(false, true)) {
+                try {
+                    written.set(0);
+                    trim();
+                } finally {
+                    trimming.set(false);
+                }
+            }
         } finally {
             Files.deleteIfExists(temp);
         }
