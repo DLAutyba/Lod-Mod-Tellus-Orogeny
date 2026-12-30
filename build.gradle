@@ -84,3 +84,8 @@ neoForge.ideSyncTask generateModMetadata
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
+
+// The licence goes with the jar.
+tasks.named('jar') {
+    from('LICENSE')
+}
