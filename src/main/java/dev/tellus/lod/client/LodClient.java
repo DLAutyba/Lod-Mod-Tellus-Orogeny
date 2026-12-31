@@ -169,6 +169,11 @@ public final class LodClient {
         }
     }
 
+    /** Lets the far terrain go, to be taken up anew with the settings as they now are. */
+    static void reload() {
+        drop();
+    }
+
     private static void drop() {
         if (store != null) store.close();
         store = null;

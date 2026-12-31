@@ -3,7 +3,7 @@
 Far terrain (LOD) for [Tellus Orogeny](https://github.com/DLAutyba/tellus-orogeny) on **Minecraft 1.21.1 / NeoForge**.
 The land is worked out straight from the generator, without generating chunks.
 
-> **Status: experimental test mod (0.27.0).** A small "child" project of Tellus Orogeny by the same author, to try
+> **Status: experimental test mod (0.28.0).** A small "child" project of Tellus Orogeny by the same author, to try
 > out far terrain. It is not finished, may break, is slower and coarser than mature LOD mods, and is not a part of
 > the main mod. Back up worlds you care about. Описание по-русски: [docs/HANDOFF.md](docs/HANDOFF.md).
 
@@ -25,7 +25,7 @@ Client side. Single player and the host of a LAN game, only in the overworld of 
 The jar is in [`dist/`](dist). Put it into `mods` next to Tellus Orogeny and remove older `tellus_lod` jars.
 
 - **K** turns the far terrain on and off, **F3** shows its counters (`Tellus LOD` lines).
-- Settings: Mods → Tellus LOD → Config, or `config/tellus_lod-client.toml`.
+- Settings: with Sodium, a **Tellus LOD** section in Video Settings; else Mods → Tellus LOD → Config, or `config/tellus_lod-client.toml`.
 
 ## Features (current)
 
@@ -42,7 +42,7 @@ The jar is in [`dist/`](dist). Put it into `mods` next to Tellus Orogeny and rem
 - Far from where you have been, trees and ground are worked out and differ from the real ones
 - Cells far away are several pixels large, not one; colours there are taken from one point (speckle)
 - Slow generation of new far land; it costs much FPS in software rendering (see [docs/PLAN.md](docs/PLAN.md))
-- No shaders support; Sodium, Iris, resource packs and long sessions are **not tested**
+- No shaders support; Iris, resource packs and long sessions are **not tested**; Sodium 0.8.15 was only started and its menu used
 - No other generators, no caves, no dedicated servers
 - FPS on real video cards has not been measured by the developer (there is none in the build machine)
 

@@ -50,7 +50,30 @@ configurations {
 // The main mod: its terrain engine is read directly. Optional at run time.
 def tellus = files('libs/tellus_orogeny-0.8.26.jar')
 
+// Sodium, only for its public settings interface. Its jar keeps the classes in a jar inside: that one is taken out.
+repositories {
+    exclusiveContent {
+        forRepository { maven { url = 'https://api.modrinth.com/maven' } }
+        filter { includeGroup 'maven.modrinth' }
+    }
+}
+
+configurations {
+    sodiumOuter { transitive = false }
+}
+
+def sodiumInner = tasks.register('sodiumInner', Sync) {
+    from({ zipTree(configurations.sodiumOuter.singleFile) }) {
+        include 'META-INF/jarjar/*sodium*-mod.jar'
+        eachFile { path = name }
+        includeEmptyDirs = false
+    }
+    into layout.buildDirectory.dir('sodium')
+}
+
 dependencies {
+    sodiumOuter 'maven.modrinth:sodium:npJ9iftz' // 0.8.15 for 1.21.1
+    compileOnly fileTree(layout.buildDirectory.dir('sodium')) { builtBy sodiumInner }
     compileOnly tellus
     localRuntime tellus
     testImplementation tellus

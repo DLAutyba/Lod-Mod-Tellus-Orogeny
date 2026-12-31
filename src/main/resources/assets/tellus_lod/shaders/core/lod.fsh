@@ -35,7 +35,7 @@ void main() {
     // The air between: far land pales and turns to the colour of the horizon. LodHaze: how far to most of it, how much.
     // Toward the horizon it goes over into the sky, or the land ends there as if cut out.
     float air = max(LodHaze.y * (1.0 - exp(-flatDistance / LodHaze.x)),
-            min(1.0, 2.0 * LodHaze.y) * smoothstep(20000.0, 160000.0, flatDistance));
+            min(1.0, 2.4 * LodHaze.y) * smoothstep(8000.0, 110000.0, flatDistance));
     // The light of the game for land under the open sky: night, storms, lightning and night vision, as its own blocks.
     vec3 light = texelFetch(Sampler2, ivec2(0, 15), 0).rgb;
     vec3 colour = vertexColor.rgb * light;
@@ -86,7 +86,7 @@ void main() {
         float size = max(0.0, log2(pixel * 1.5)), step = exp2(floor(size));
         vec2 at = p + (level ? corner : n.x > n.z ? vec2(corner.y, 0.0) : vec2(corner.x, 0.0));
         float grain = mix(speck(at / step), speck(at / (2.0 * step)), fract(size)) - 0.5;
-        colour *= 1.0 + 0.11 * grain * smoothstep(0.1, 0.5, pixel);
+        colour *= 1.0 + 0.07 * grain * smoothstep(0.1, 0.5, pixel);
     }
     // Far land in richer colours; by the chunks as the game has them, so that no seam shows.
     float rich = mix(1.0, LodRich, smoothstep(LodRange.x, 2.0 * LodRange.x + 64.0, flatDistance));
