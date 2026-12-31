@@ -41,5 +41,9 @@
   "tellus_lod.configuration.resolution.double": "Двойное",
   "tellus_lod.configuration.smooth_edges.auto": "Авто",
   "tellus_lod.configuration.smooth_edges.on": "Вкл",
-  "tellus_lod.configuration.smooth_edges.off": "Выкл"
+  "tellus_lod.configuration.smooth_edges.off": "Выкл",
+  "key.tellus_lod.report": "Записать отчёт о проблеме",
+  "tellus_lod.report.written": "Отчёт записан: %s (пришлите этот файл и снимок из tellus_report/screenshots)",
+  "tellus_lod.report.failed": "Не удалось записать отчёт: %s",
+  "tellus_lod.report.note": "Заметка добавлена к отчёту. Нажмите F8, чтобы записать."
 }

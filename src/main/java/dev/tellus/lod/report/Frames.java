@@ -1,4 +1,4 @@
-package dev.tellus.report;
+package dev.tellus.lod.report;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -9,16 +9,16 @@ final class Frames {
     private static final int MOST = 1 << 15;
     private static final long KEPT = 30_000_000_000L;
     private final long[] at = new long[MOST], took = new long[MOST];
-    private final byte[] far = new byte[MOST]; // 0: no Tellus LOD, 1: on, 2: off
+    private final boolean[] far = new boolean[MOST];
     private int next, count;
     private long last;
 
-    void frame(Boolean lodOn) {
+    void frame(boolean lodOn) {
         long now = System.nanoTime();
         if (last != 0) {
             at[next] = now;
             took[next] = now - last;
-            far[next] = (byte) (lodOn == null ? 0 : lodOn ? 1 : 2);
+            far[next] = lodOn;
             next = (next + 1) % MOST;
             count = Math.min(count + 1, MOST);
         }
@@ -28,13 +28,12 @@ final class Frames {
     List<String> lines() {
         List<String> out = new ArrayList<>();
         long since = System.nanoTime() - KEPT;
-        String[] what = {"without Tellus LOD installed", "far terrain on", "far terrain off (K)"};
-        for (int kind = 0; kind < 3; kind++) {
+        for (boolean on : new boolean[] {true, false}) {
             long[] times = new long[count];
             int n = 0;
-            for (int i = 0; i < count; i++) if (far[i] == kind && at[i] >= since) times[n++] = took[i];
+            for (int i = 0; i < count; i++) if (far[i] == on && at[i] >= since) times[n++] = took[i];
             if (n < 10) continue;
-            out.add(what[kind] + ": " + summary(Arrays.copyOf(times, n)));
+            out.add((on ? "far terrain on: " : "far terrain off (K): ") + summary(Arrays.copyOf(times, n)));
         }
         if (out.isEmpty()) out.add("too few frames yet");
         return out;

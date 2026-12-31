@@ -41,5 +41,9 @@
   "tellus_lod.configuration.resolution.double": "Double",
   "tellus_lod.configuration.smooth_edges.auto": "Auto",
   "tellus_lod.configuration.smooth_edges.on": "On",
-  "tellus_lod.configuration.smooth_edges.off": "Off"
+  "tellus_lod.configuration.smooth_edges.off": "Off",
+  "key.tellus_lod.report": "Write a problem report",
+  "tellus_lod.report.written": "Report written: %s (send this file and the screenshot in tellus_report/screenshots)",
+  "tellus_lod.report.failed": "The report could not be written: %s",
+  "tellus_lod.report.note": "Note added. Press F8 to write the report."
 }

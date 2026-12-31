@@ -129,6 +129,7 @@ public final class LodClient {
     public static void init(IEventBus modBus, ModContainer container) {
         container.registerConfig(ModConfig.Type.CLIENT, LodConfig.SPEC);
         container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
+        dev.tellus.lod.report.Report.init(modBus);
         modBus.addListener((RegisterKeyMappingsEvent e) -> e.register(TOGGLE));
         modBus.addListener(LodClient::shaders);
         // (Another resource pack moves the pictures on the sheet: the squares are built with their places.)
@@ -608,8 +609,7 @@ public final class LodClient {
     }
 
     /**
-     * What the mod is doing, a line to a thing, for the report mod (which asks by name through reflection, so that it
-     * works without this mod too).
+     * What the mod is doing, a line to a thing, for the report ({@link dev.tellus.lod.report.Report}).
      */
     public static List<String> diagnostics() {
         List<String> out = new ArrayList<>();

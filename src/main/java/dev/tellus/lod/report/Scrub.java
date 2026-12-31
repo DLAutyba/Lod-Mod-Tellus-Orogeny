@@ -1,4 +1,4 @@
-package dev.tellus.report;
+package dev.tellus.lod.report;
 
 import java.util.ArrayList;
 import java.util.List;

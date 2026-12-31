@@ -1,4 +1,4 @@
-package dev.tellus.report;
+package dev.tellus.lod.report;
 
 import org.junit.jupiter.api.Test;
 
