@@ -15,7 +15,7 @@ public interface TerrainSource {
 
     /** A reader for one thread. {@code cell} is the spacing of the points asked for: wider spacing may be cheaper and rougher. */
     /** Up to this spacing blocks are told apart and textured. */
-    int BLOCK_CELL = 4;
+    int BLOCK_CELL = 32;
     int TREE_BLOCK = 5;
     /** Up to this spacing single trees stand: block by block where it is the finest, else by their outline. */
     int SHAPE_CELL = 2, TREE_CELL = 8;
@@ -45,9 +45,9 @@ public interface TerrainSource {
             return new int[0];
         }
 
-        /** The faces of {@link #tree}, as {@link TreeFaces} makes them; a source may keep them. */
-        default int[] treeFaces(int tree) {
-            return TreeFaces.of(tree(tree));
+        /** The faces of {@link #tree}, as {@link TreeFaces} makes them, block by block or coarse; a source may keep them. */
+        default int[] treeFaces(int tree, boolean coarse) {
+            return coarse ? TreeFaces.coarse(tree(tree)) : TreeFaces.of(tree(tree));
         }
 
         void read(int x, int z, int cell, Point out);

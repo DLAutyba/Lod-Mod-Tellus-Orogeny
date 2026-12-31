@@ -4,8 +4,14 @@ package dev.tellus.lod.core;
  * The faces of one square, made away from the render thread: a column for every cell, as the game's own land is built
  * of blocks, with flat tops and upright sides. Quads of four vertices, x and z from the square's corner, y as in the
  * world. Skirts hang from the four edges, so no crack shows between squares of different detail.
+ *
+ * <p>The faces lie sorted by the way they look: group g is the vertices from {@code starts[g]} to {@code starts[g + 1]}.
+ * The first six are those of {@link TreeFaces}, the next six the same of trees, the last what is seen from both sides.
+ * {@code edges[g]} is the face of the group that is the first to be seen as one comes from behind it.
  */
-public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float maxY, float[] floors) {
+public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float maxY, float[] floors, int[] starts, float[] edges) {
+    public static final int GROUPS = 13, TREES = 6, BOTH = 12;
+
     /** The square is cut into this many pieces each way, and for each the lowest ground is told: what surely hides. */
     public static final int PIECES = 2;
 
@@ -22,6 +28,8 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
     private static final double RELIEF = 0.7;
     private static final int ROCK = 0x7C7A74;
     /** How much of the slope's light a top with a picture gets; how much a corner darkens per neighbour; the foot. */
+    /** Up to this the corners of tops are shaded, and the highest block of a side is told from those under it. */
+    private static final int SHADED_CELL = 4;
     private static final double TEXTURED_RELIEF = 0.35, SHUT = 0.11, FOOT = 0.76;
 
     public int vertices() {
@@ -48,6 +56,7 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
         // Higher than this a side is a wall of rock. (More than a tree stands over the ground beside it.)
         float cliff = Math.max(9, cell * 1.1f);
         Builder b = new Builder();
+        b.fine = cell <= SHADED_CELL;
         float min = Float.MAX_VALUE, max = -Float.MAX_VALUE;
         float[] heights = new float[n * n];
         int[] tops = new int[n * n];
@@ -64,7 +73,7 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
                 double grain = (base[at] & TerrainSource.WATER) != 0 ? 1 : grain(key.minX() + i * cell, key.minZ() + j * cell);
                 heights[j * n + i] = h;
                 // (A textured top is as the game shows it: evenly lit, the grain is in the picture.)
-                mats[j * n + i] = Materials.top(blocks[at]);
+                mats[j * n + i] = blocks[at] == 0 && (base[at] & TerrainSource.WATER) != 0 ? Materials.PLAIN_WATER : Materials.top(blocks[at]);
                 // (A picture gets a little of it too, or hills look flat from above; in steps, so that alike still merge.)
                 tops[j * n + i] = blocks[at] == 0 ? shade(base[at], (1 + RELIEF * (light(east, south) - 1)) * grain)
                         : (base[at] & TerrainSource.WATER) != 0 ? base[at] & 0xFFFFFF
@@ -72,7 +81,7 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
             }
         }
         sides(b, y, base, blocks, real, cell, cliff);
-        tops(b, heights, tops, mats, cell <= TerrainSource.BLOCK_CELL ? corners(y, base) : null, cell);
+        tops(b, heights, tops, mats, cell <= SHADED_CELL ? corners(y, base) : null, cell);
         // Grass and flowers, only where a cell is hardly more than a block: farther out they are smaller than a pixel.
         if (cell <= 2) {
             for (int j = 0; j < n; j++) {
@@ -90,7 +99,7 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
             int i = t * TileGrid.Trees.EACH;
             int x = trees.at[i], z = trees.at[i + 1], foot = trees.at[i + 2], tree = trees.at[i + 3], colour = trees.at[i + 4];
             if (cell <= TerrainSource.SHAPE_CELL) {
-                max = Math.max(max, b.tree(source.treeFaces(tree), x, foot, z, colour));
+                max = Math.max(max, b.tree(source.treeFaces(tree, cell > 1), x, foot, z, colour));
             } else {
                 float[] crown = source.crown(tree);
                 if (crown != null) max = Math.max(max, b.outline(crown, x, foot, z, colour, cell, tree));
@@ -111,11 +120,11 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
             float a = i * cell, c = a + cell;
             float north = y[w + i + 1], south = y[n * w + i + 1], west = y[(i + 1) * w + 1], east = y[(i + 1) * w + n];
             b.skirt(a, 0, c, 0, north, depth, base[w + i + 1], blocks[w + i + 1], SIDE_Z);
-            b.skirt(a, far, c, far, south, depth, base[n * w + i + 1], blocks[n * w + i + 1], SIDE_Z);
-            b.skirt(0, a, 0, c, west, depth, base[(i + 1) * w + 1], blocks[(i + 1) * w + 1], SIDE_X);
+            b.skirt(c, far, a, far, south, depth, base[n * w + i + 1], blocks[n * w + i + 1], SIDE_Z);
+            b.skirt(0, c, 0, a, west, depth, base[(i + 1) * w + 1], blocks[(i + 1) * w + 1], SIDE_X);
             b.skirt(far, a, far, c, east, depth, base[(i + 1) * w + n], blocks[(i + 1) * w + n], SIDE_X);
         }
-        return new TileMesh(b.positions(), b.colours(), b.materials(), min - depth, max, floors);
+        return b.finish(min - depth, max, floors);
     }
 
     /**
@@ -144,6 +153,12 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
                     float edge = (line + 1) * cell, a = from * cell, c = to * cell;
                     // (A tall wall of something without a picture is rock in worked-out land; in real it is what it is.)
                     float rock = as ? Float.MAX_VALUE : cliff;
+                    // (Its ends in the order that tells which way it looks: see Builder.way.)
+                    if (way == 0 == h < o) {
+                        float t = a;
+                        a = c;
+                        c = t;
+                    }
                     if (way == 0) b.side(edge, a, edge, c, h, o, base[owner], blocks[owner], rock, SIDE_X);
                     else b.side(a, edge, c, edge, h, o, base[owner], blocks[owner], rock, SIDE_Z);
                 }
@@ -174,30 +189,52 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
         return out;
     }
 
-    /** The crowns and trunks of real chunks: a box for each cell, without the faces that the next one covers. */
+    /** The crowns and trunks of real chunks: boxes without the faces that the next one covers, alike ones in a row as one. */
     private static float crowns(Builder b, RealChunks.Cover c, float[] y, int cell) {
         int n = TileKey.QUADS, w = TileGrid.WIDTH;
         float max = -Float.MAX_VALUE;
+        for (int way = 0; way < 6; way++) {
+            boolean side = way >= TreeFaces.EAST, turned = way == TreeFaces.EAST || way == TreeFaces.WEST;
+            int next = way == TreeFaces.EAST ? 1 : way == TreeFaces.WEST ? -1 : way == TreeFaces.SOUTH ? w : -w;
+            int along = turned ? w : 1, across = turned ? 1 : w;
+            for (int line = 0; line < n; line++) {
+                for (int from = 0, to; from < n; from = to) {
+                    int at = w + 1 + line * across + from * along;
+                    to = from + 1;
+                    if (!crowned(c, y, at) || (side ? covered(c, at + next, c.from[at], c.to[at])
+                            : way == TreeFaces.DOWN && c.from[at] <= y[at])) continue;
+                    for (; to < n; to++) {
+                        int o = w + 1 + line * across + to * along;
+                        if (!crowned(c, y, o) || c.from[o] != c.from[at] || c.to[o] != c.to[at] || c.leaf[o] != c.leaf[at]
+                                || c.rgb[o] != c.rgb[at] || (side ? covered(c, o + next, c.from[o], c.to[o])
+                                : way == TreeFaces.DOWN && c.from[o] <= y[o])) break;
+                    }
+                    float low = c.from[at], high = c.to[at], a = from * cell, e = to * cell, l = line * cell, r = l + cell;
+                    int leaf = c.leaf[at] & 255, rgb = c.rgb[at];
+                    max = Math.max(max, high);
+                    switch (way) {
+                        case TreeFaces.UP -> b.quad(a, high, l, a, high, r, e, high, r, e, high, l, rgb, leaf);
+                        case TreeFaces.DOWN -> b.quad(a, low, l, e, low, l, e, low, r, a, low, r, shade(rgb, 0.5), leaf);
+                        case TreeFaces.EAST -> b.wall(r, a, r, e, high, low, shade(rgb, 0.62), leaf);
+                        case TreeFaces.WEST -> b.wall(l, e, l, a, high, low, shade(rgb, 0.62), leaf);
+                        case TreeFaces.SOUTH -> b.wall(e, r, a, r, high, low, shade(rgb, 0.8), leaf);
+                        default -> b.wall(a, l, e, l, high, low, shade(rgb, 0.8), leaf);
+                    }
+                }
+            }
+        }
         for (int j = 0; j < n; j++) {
             for (int i = 0; i < n; i++) {
-                int at = (j + 1) * w + i + 1;
-                float from = c.from[at], to = c.to[at];
-                if (!c.real[at] || to <= y[at]) continue;
-                max = Math.max(max, to);
-                float x0 = i * cell, x1 = x0 + cell, z0 = j * cell, z1 = z0 + cell;
-                int leaf = c.leaf[at] & 255, stem = c.stem[at] & 255, rgb = c.rgb[at];
-                b.quad(x0, to, z0, x0, to, z1, x1, to, z1, x1, to, z0, rgb, leaf);
-                if (from > y[at]) {
-                    b.quad(x0, from, z0, x1, from, z0, x1, from, z1, x0, from, z1, shade(rgb, 0.5), leaf);
-                    if (stem != Materials.NONE) b.box(x0, y[at], z0, x1, from, z1, 0xFFFFFF, stem, false);
-                }
-                if (!covered(c, at + 1, from, to)) b.wall(x1, z0, x1, z1, to, from, shade(rgb, 0.62), leaf);
-                if (!covered(c, at - 1, from, to)) b.wall(x0, z1, x0, z0, to, from, shade(rgb, 0.62), leaf);
-                if (!covered(c, at + w, from, to)) b.wall(x1, z1, x0, z1, to, from, shade(rgb, 0.8), leaf);
-                if (!covered(c, at - w, from, to)) b.wall(x0, z0, x1, z0, to, from, shade(rgb, 0.8), leaf);
+                int at = (j + 1) * w + i + 1, stem = c.stem[at] & 255;
+                if (stem == Materials.NONE || !crowned(c, y, at) || c.from[at] <= y[at]) continue;
+                b.box(i * cell, y[at], j * cell, (i + 1) * cell, c.from[at], (j + 1) * cell, 0xFFFFFF, stem, false);
             }
         }
         return max;
+    }
+
+    private static boolean crowned(RealChunks.Cover c, float[] y, int at) {
+        return c.real[at] && c.to[at] > y[at];
     }
 
     private static boolean covered(RealChunks.Cover c, int at, float from, float to) {
@@ -265,7 +302,7 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
     private static final class Builder {
         private float[] pos = new float[3 * 8192];
         private int[] rgb = new int[8192];
-        private byte[] mat = new byte[8192];
+        private byte[] mat = new byte[8192], ways = new byte[2048];
         private int at;
 
         /** The side between two heights, x and z along it, lit by {@code light}. */
@@ -279,13 +316,17 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
             // The highest block shows the side of the top material, all below it what lies underneath. (Turned so that
             // the face has the same winding either way up.)
             float cut = Math.max(low, high - 1);
+            // (Far off that one block is less than a pixel: the side is all of one, of what most of it is.)
+            if (!fine) cut = high - low < 2 ? low : high;
             int tint = Materials.top(block) == Materials.under(block) ? colour & 0xFFFFFF : 0xFFFFFF;
             int upper = Materials.top(block) == Materials.WATER || Materials.top(block) >= Materials.OAK_LEAVES ? colour & 0xFFFFFF : tint;
             int side = Materials.side(block);
             // (The side of grass is earth with a fringe in the colour of the biome: the shader gets that colour unlit
             // and lights the two by the way the side is turned.)
             boolean foot = cut <= low;
-            if (side == Materials.GRASS_SIDE) {
+            if (cut >= high) {
+                // (Nothing of the top is seen.)
+            } else if (side == Materials.GRASS_SIDE) {
                 wall(x0, z0, x1, z1, high, cut, colour & 0xFFFFFF, light == SIDE_X ? Materials.GRASS_SIDE : Materials.GRASS_SIDE_Z);
             } else if (foot) {
                 footed(x0, z0, x1, z1, high, cut, shade(upper, light), side);
@@ -320,7 +361,10 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
                 pos = java.util.Arrays.copyOf(pos, pos.length * 2);
                 rgb = java.util.Arrays.copyOf(rgb, rgb.length * 2);
                 mat = java.util.Arrays.copyOf(mat, mat.length * 2);
+                ways = java.util.Arrays.copyOf(ways, ways.length * 2);
             }
+            int way = way(ax, ay, az, bx, by, dx, dz);
+            ways[at / 4] = (byte) (way < BOTH && flag != 0 ? way + TREES : way);
             add(ax, ay, az, a, block);
             add(bx, by, bz, b, block);
             add(cx, cy, cz, c, block);
@@ -339,7 +383,8 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
             int log = pointed ? Materials.SPRUCE_LOG : Materials.OAK_LOG;
             // (Down into the ground: between far points the ground may lie lower than the foot.)
             float deep = y - cell / 2f;
-            box(x, deep, z, x + 1, from, z + 1, 0xFFFFFF, log, false);
+            boolean tiny = cell > 4; // (some pixels high: two tiers do, and no trunk)
+            if (!tiny) box(x, deep, z, x + 1, from, z + 1, 0xFFFFFF, log, false);
             int leaf = pointed ? Materials.SPRUCE_LEAVES : Materials.OAK_LEAVES;
             // (No two quite alike.)
             colour = shade(colour, 0.86 + 0.14 * ((tree * 0x9E3779B1 >>> 24) / 255.0));
@@ -350,10 +395,14 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
             int[] reach = pointed ? new int[] {r, Math.max(1, r * 2 / 3), Math.max(0, r / 3)}
                     : new int[] {Math.max(1, r * 3 / 4), r, Math.max(0, r / 2)};
             int low = from;
-            for (int i = 0; i < 3; i++) {
-                int w = reach[i];
-                box(x - w, low, z - w, x + 1 + w, ends[i], z + 1 + w, colour, leaf, true);
-                low = ends[i];
+            for (int i = tiny ? 1 : 0; i < 3; i++) {
+                int w = reach[i], high0 = ends[i];
+                float x0 = x - w, x1 = x + 1 + w, z0 = z - w, z1 = z + 1 + w;
+                box(x0, low, z0, x1, high0, z1, colour, leaf, false);
+                quad(x0, high0, z0, x0, high0, z1, x1, high0, z1, x1, high0, z0, colour, leaf);
+                // (Undersides only where one can look under: not where a tier stands on another.)
+                if (i == 0) quad(x0, low, z0, x1, low, z0, x1, low, z1, x0, low, z1, shade(colour, 0.5), leaf);
+                low = high0;
             }
             return low;
         }
@@ -412,6 +461,9 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
             wall(x0, z0, x1, z1, top, top - depth, shade(tint, light), under);
         }
 
+        /** Whether a single block is more than a pixel. */
+        boolean fine;
+
         /** Added to the material of what is put in now. */
         int flag;
 
@@ -423,16 +475,37 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
             rgb[at++] = colour;
         }
 
-        float[] positions() {
-            return java.util.Arrays.copyOf(pos, at * 3);
+        /**
+         * Which way a face looks, by the order of its corners: a top goes south first, an underside east; a wall seen
+         * from the east runs south along its upper edge, from the south west, from the west north, from the north east.
+         */
+        private static int way(float ax, float ay, float az, float bx, float by, float dx, float dz) {
+            if (ay == by) return ax == bx ? TreeFaces.UP : TreeFaces.DOWN;
+            if (ax != dx && az != dz) return BOTH;
+            if (ax == dx) return dz > az ? TreeFaces.EAST : TreeFaces.WEST;
+            return dx < ax ? TreeFaces.SOUTH : TreeFaces.NORTH;
         }
 
-        int[] colours() {
-            return java.util.Arrays.copyOf(rgb, at);
-        }
-
-        byte[] materials() {
-            return java.util.Arrays.copyOf(mat, at);
+        /** The faces sorted by the way they look. */
+        TileMesh finish(float low, float high, float[] floors) {
+            int[] starts = new int[GROUPS + 1];
+            for (int q = 0; q < at / 4; q++) starts[ways[q] + 1] += 4;
+            for (int g = 0; g < GROUPS; g++) starts[g + 1] += starts[g];
+            float[] edges = new float[GROUPS], p = new float[at * 3];
+            for (int g = 0; g < BOTH; g++) edges[g] = g % 2 == 0 ? Float.MAX_VALUE : -Float.MAX_VALUE;
+            int[] next = starts.clone(), c = new int[at];
+            byte[] m = new byte[at];
+            for (int q = 0; q < at / 4; q++) {
+                int g = ways[q], to = next[g];
+                next[g] += 4;
+                System.arraycopy(pos, q * 12, p, to * 3, 12);
+                System.arraycopy(rgb, q * 4, c, to, 4);
+                System.arraycopy(mat, q * 4, m, to, 4);
+                if (g == BOTH) continue;
+                float edge = pos[q * 12 + (g % 6 < 2 ? 1 : g % 6 < 4 ? 0 : 2)];
+                edges[g] = g % 2 == 0 ? Math.min(edges[g], edge) : Math.max(edges[g], edge);
+            }
+            return new TileMesh(p, c, m, low, high, floors, starts, edges);
         }
     }
 }

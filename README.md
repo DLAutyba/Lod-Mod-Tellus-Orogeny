@@ -3,7 +3,7 @@
 Far terrain (LOD) for [Tellus Orogeny](https://github.com/DLAutyba/tellus-orogeny) on **Minecraft 1.21.1 / NeoForge**.
 The land is worked out straight from the generator, without generating chunks.
 
-> **Status: experimental test mod (0.26.1).** A small "child" project of Tellus Orogeny by the same author, to try
+> **Status: experimental test mod (0.27.0).** A small "child" project of Tellus Orogeny by the same author, to try
 > out far terrain. It is not finished, may break, is slower and coarser than mature LOD mods, and is not a part of
 > the main mod. Back up worlds you care about. Описание по-русски: [docs/HANDOFF.md](docs/HANDOFF.md).
 

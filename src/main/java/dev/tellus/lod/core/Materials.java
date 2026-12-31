@@ -14,7 +14,9 @@ public final class Materials {
     public static final int ACACIA_LEAVES = 58, DARK_OAK_LEAVES = 59, JUNGLE_LEAVES = 60, CHERRY_LEAVES = 61, OAK_LOG = 62,
             SPRUCE_LOG = 63, BIRCH_LOG = 64, ACACIA_LOG = 65, DARK_OAK_LOG = 66, JUNGLE_LOG = 67, CHERRY_LOG = 68;
     /** The side of grass turned north or south: lit otherwise than the one turned east or west. */
-    public static final int GRASS_SIDE_Z = 69, COUNT = 70;
+    public static final int GRASS_SIDE_Z = 69;
+    /** Water by its colour alone: told from land without a picture, which gets a grain. */
+    public static final int PLAIN_WATER = 70, COUNT = 71;
 
     private Materials() {}
 

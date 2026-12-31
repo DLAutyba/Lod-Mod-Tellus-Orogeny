@@ -5,6 +5,7 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 /** {@code config/tellus_lod-client.toml}, or Mods, Tellus LOD, Config. */
 public final class LodConfig {
     public static final ModConfigSpec.BooleanValue ENABLED, DISK_CACHE, AUTO;
+    public static final ModConfigSpec.EnumValue<Smooth> SMOOTH;
     public static final ModConfigSpec.IntValue DISK_MB;
     public static final ModConfigSpec.IntValue DISTANCE, MEMORY, THREADS, HAZE, CURVATURE, COLOUR;
     public static final ModConfigSpec.DoubleValue DETAIL;
@@ -13,6 +14,8 @@ public final class LodConfig {
     public static final ModConfigSpec SPEC;
 
     public enum Resolution { AUTO, HALF, NORMAL, DOUBLE }
+
+    public enum Smooth { AUTO, ON, OFF }
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
@@ -30,8 +33,9 @@ public final class LodConfig {
         CURVATURE = b.comment("Radius of the globe the far land bends over, in thousands of blocks; 0: flat. 2000 shows it well from high up.")
                 .defineInRange("curvature_radius", 0, 0, 100000);
         AUTO = b.comment("Set sharpness and video memory by themselves; sharpness and memory_mb are then not used.").define("auto_quality", true);
-        RESOLUTION = b.comment("At what size the far land is drawn. DOUBLE: twice and shrunk, no shimmer, four times the pixels. HALF: half each way, a quarter of the pixels, softer; for weak graphics. AUTO: DOUBLE on video cards that tell of 3 GB or more, HALF on large screens where the video memory is not told (phones, built-in graphics), else NORMAL.")
+        RESOLUTION = b.comment("At what size the far land is drawn. DOUBLE: twice and shrunk, no shimmer, four times the pixels. HALF: half each way, a quarter of the pixels, softer; for weak graphics. AUTO: HALF on large screens where the video memory is not told (phones, built-in graphics), else NORMAL.")
                 .defineEnum("resolution", Resolution.AUTO);
+        SMOOTH = b.comment("Smooth the edges of the far land (four samples to a pixel). AUTO: on video cards that tell of their memory.").defineEnum("smooth_edges", Smooth.AUTO);
         UPLOAD = b.comment("Most milliseconds of a frame spent putting new land on the video card: more fills in faster, less keeps frames even.")
                 .defineInRange("upload_ms", 3, 1, 16);
         SPEC = b.build();

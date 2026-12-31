@@ -116,6 +116,7 @@ public final class LodClient {
     private static Level storeLevel;
     private static long frame;
     private static int drawn, wanted, hidden;
+    private static long vertices;
     /** The squares of the last frame that stood behind mountains. */
     private static final Set<TileKey> unseen = new HashSet<>();
     private static double lastZoom = 1;
@@ -172,6 +173,7 @@ public final class LodClient {
         if (store != null) store.close();
         store = null;
         storeLevel = null;
+        Smoother.close();
         chosen = null;
         chosenFor = null;
         seenOf = null;
@@ -234,7 +236,12 @@ public final class LodClient {
     }
 
     private static void readChunks() {
-        if (store == null) return;
+        if (store == null) {
+            // (A world that was looked at and has no far terrain: its chunks are not to pile up and stay in memory.)
+            Level level = Minecraft.getInstance().level;
+            if (level == null || level == storeLevel) CHUNKS.clear();
+            return;
+        }
         long start = System.nanoTime();
         for (LevelChunk c; System.nanoTime() - start < CHUNK_NANOS && (c = CHUNKS.poll()) != null; ) {
             if (c.getLevel() == storeLevel) store.chunk(c.getPos().x, c.getPos().z, ChunkReader.read(storeLevel, c));
@@ -278,7 +285,7 @@ public final class LodClient {
         Minecraft mc = Minecraft.getInstance();
         Vec3 eye = event.getCamera().getPosition();
         // The game's projection with its own far end: depth alone changes, so view bobbing and zoom stay.
-        float near = 4, far = (float) (reach() * 2 + 4096);
+        float near = 6, far = (float) (reach() * 2 + 4096);
         float a = -(far + near) / (far - near), b = -2 * far * near / (far - near);
         Matrix4f projection = new Matrix4f(event.getProjectionMatrix());
         projection.m02(-a * projection.m03());
@@ -390,8 +397,13 @@ public final class LodClient {
             case DOUBLE -> 2;
             case AUTO -> videoMb == 0 && (long) screen.width * screen.height > 1_500_000 ? 0.5f : 1;
         };
-        boolean apart = scale != 1;
-        if (apart) Smoother.begin(screen, scale);
+        boolean edges = switch (LodConfig.SMOOTH.get()) {
+            case ON -> true;
+            case OFF -> false;
+            case AUTO -> videoMb > 0;
+        };
+        boolean apart = scale != 1 || edges;
+        if (apart) Smoother.begin(screen, scale, edges);
         var sheet = mc.getTextureManager().getTexture(InventoryMenu.BLOCK_ATLAS);
         sheet.setBlurMipmap(false, mc.options.mipmapLevels().get() > 0);
         RenderSystem.setShaderTexture(0, sheet.getId());
@@ -434,10 +446,12 @@ public final class LodClient {
             if (t != null) t.used = frame;
         }
         if (!submerged && !seen.isEmpty()) {
-            // The shader is set up once; from square to square only its place changes.
-            shader.setDefaultUniforms(VertexFormat.Mode.QUADS, event.getModelViewMatrix(), projection, mc.getWindow());
-            shader.apply();
-            var offset = shader.getUniform("TileOffset");
+            Arena arena = tiles.arena();
+            RenderSystem.setShaderTexture(4, arena.places());
+            // (Where the eye is, in two parts: far from the middle of the world one float is not fine enough.)
+            double bigX = Math.floor(eye.x / 1024) * 1024, bigZ = Math.floor(eye.z / 1024) * 1024;
+            shader.safeGetUniform("LodEyeBig").set((float) bigX, 0, (float) bigZ);
+            shader.safeGetUniform("LodEye").set((float) (eye.x - bigX), (float) eye.y, (float) (eye.z - bigZ));
             for (TileKey k : seen) {
                 TileStore.Tile t = tiles.get(k);
                 if (t == null) continue;
@@ -445,14 +459,24 @@ public final class LodClient {
                 double nearest = k.distance(eye.x, eye.z), farthest = nearest + k.size() * 1.5;
                 if (!frustum.isVisible(new AABB(k.minX() - TREE_REACH, t.minY - farthest * farthest * curve, k.minZ() - TREE_REACH,
                         k.minX() + k.size() + TREE_REACH, t.maxY - nearest * nearest * curve, k.minZ() + k.size() + TREE_REACH))) continue;
-                if (offset != null) {
-                    offset.set((float) (k.minX() - eye.x), (float) -eye.y, (float) (k.minZ() - eye.z));
-                    offset.upload();
+                // Only the faces that look this way; and no trees where all of them would stand aside for the game's.
+                boolean trees = farthest(k, eye) + TREE_REACH * 1.5 > sunk;
+                int from = -1;
+                for (int g = 0; g <= TileMesh.GROUPS; g++) {
+                    boolean show = g < TileMesh.GROUPS && t.starts[g + 1] > t.starts[g] && (trees || g < TileMesh.TREES || g == TileMesh.BOTH)
+                            && faces(t.edges, g, eye.x - k.minX(), eye.y, eye.z - k.minZ(), curve > 0);
+                    if (show && from < 0) from = t.starts[g];
+                    // (Parts beside each other go as one; an empty one between them does not matter.)
+                    if (!show && from >= 0 && (g == TileMesh.GROUPS || t.starts[g + 1] > t.starts[g])) {
+                        arena.add(t.place, from, t.starts[g]);
+                        from = -1;
+                    }
                 }
-                t.buffer.bind();
-                t.buffer.draw();
                 drawn++;
             }
+            shader.setDefaultUniforms(VertexFormat.Mode.QUADS, event.getModelViewMatrix(), projection, mc.getWindow());
+            shader.apply();
+            vertices = arena.draw();
             shader.clear();
         }
         VertexBuffer.unbind();
@@ -470,6 +494,22 @@ public final class LodClient {
      */
     private static int threads(int processors) {
         return Math.max(2, Math.min(6, processors * 2 / 5));
+    }
+
+    /** Whether some face of the group can be seen from there: x and z from the corner of the square. */
+    private static boolean faces(float[] edges, int g, double x, double y, double z, boolean bent) {
+        if (g == TileMesh.BOTH) return true;
+        double at = switch (g % 6 / 2) {
+            case 0 -> y;
+            case 1 -> x;
+            default -> z;
+        };
+        if (g % 6 < 2) {
+            if (bent) return true;
+            // (Under the game's chunks the land is sunk by up to twelve blocks.)
+            return g % 2 == 0 ? at > edges[g] - 13 : at < edges[g];
+        }
+        return g % 2 == 0 ? at > edges[g] : at < edges[g];
     }
 
     /** The memory of the video card in MB, where the driver tells it; else 0. */
@@ -568,7 +608,7 @@ public final class LodClient {
             event.getLeft().add("Tellus LOD: no Tellus Orogeny world of this computer");
             return;
         }
-        event.getLeft().add("Tellus LOD: " + (LodConfig.ENABLED.get() ? "drawn " + drawn + ", hidden " + hidden + ", waiting " + wanted + ", zoom " + String.format("%.1f", lastZoom) : "off (K)"));
+        event.getLeft().add("Tellus LOD: " + (LodConfig.ENABLED.get() ? "drawn " + drawn + " (" + vertices / 1000 + "k vertices), hidden " + hidden + ", waiting " + wanted + ", zoom " + String.format("%.1f", lastZoom) : "off (K)"));
         event.getLeft().add("Tellus LOD: " + store.stats());
         boolean auto = LodConfig.AUTO.get();
         event.getLeft().add(String.format("Tellus LOD: %s, sharpness %.2f, video memory up to %d MB",

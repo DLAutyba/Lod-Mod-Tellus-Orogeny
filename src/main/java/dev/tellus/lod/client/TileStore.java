@@ -1,11 +1,5 @@
 package dev.tellus.lod.client;
 
-import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.ByteBufferBuilder;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.MeshData;
-import com.mojang.blaze3d.vertex.VertexBuffer;
-import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.tellus.lod.TellusLod;
 import dev.tellus.lod.core.RealChunks;
 import dev.tellus.lod.core.Selection;
@@ -15,7 +9,10 @@ import dev.tellus.lod.core.TileGrid;
 import dev.tellus.lod.core.TileKey;
 import dev.tellus.lod.core.TileMesh;
 
+import org.lwjgl.system.MemoryUtil;
+
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -34,7 +31,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 final class TileStore implements AutoCloseable {
     static final class Tile {
-        final VertexBuffer buffer;
+        final Arena.Place place;
+        final int slot;
+        /** See {@link TileMesh}: the parts by the way their faces look. */
+        final int[] starts;
+        final float[] edges;
         final float minY, maxY;
         final long bytes;
         long used;
@@ -43,21 +44,24 @@ final class TileStore implements AutoCloseable {
         /** See {@link TileMesh#floors}. */
         float[] floors;
 
-        Tile(VertexBuffer buffer, float minY, float maxY, long bytes, boolean draft) {
-            this.draft = draft;
-            this.buffer = buffer;
-            this.minY = minY;
-            this.maxY = maxY;
-            this.bytes = bytes;
+        Tile(Arena.Place place, Built b) {
+            this.place = place;
+            slot = b.slot;
+            starts = b.starts;
+            edges = b.edges;
+            draft = b.draft;
+            minY = b.minY;
+            maxY = b.maxY;
+            bytes = b.data.remaining();
+            floors = b.floors;
         }
     }
 
-    /** A square ready for the video card: its vertices as bytes, made on the thread that worked it out. */
-    private record Built(TileKey key, ByteBufferBuilder memory, MeshData data, long bytes, float minY, float maxY,
-                         float[] floors, boolean draft) {
+    /** A square ready for the video card: its vertices as bytes (as {@link Arena} has them), made on the thread that worked it out. */
+    private record Built(TileKey key, ByteBuffer data, int slot, int foot, float minY, float maxY, float[] floors, int[] starts,
+                         float[] edges, boolean draft) {
         void free() {
-            data.close();
-            memory.close();
+            MemoryUtil.memFree(data);
         }
     }
 
@@ -68,12 +72,12 @@ final class TileStore implements AutoCloseable {
     private static final int UPLOADS_PER_MILLI = 11;
     /** Made squares that may wait for the video card; past this the threads rest, or they fill the memory. */
     private static final int MOST_WAITING = 128;
-    private static final int BYTES_PER_VERTEX = 16; // (three floats and a colour)
 
     private final ArrayDeque<Job> queue = new ArrayDeque<>();
     private final Set<TileKey> failed = ConcurrentHashMap.newKeySet();
     private final int threads;
     private final Palette palette = new Palette();
+    private final Arena arena = new Arena();
     /** Counts what arrived on the video card: the choice of squares is made anew when it grows. */
     private long arrivals;
     private final ThreadLocal<TerrainSource.Reader> readers;
@@ -114,6 +118,10 @@ final class TileStore implements AutoCloseable {
 
     Tile get(TileKey key) {
         return tiles.get(key);
+    }
+
+    Arena arena() {
+        return arena;
     }
 
     Palette palette() {
@@ -198,16 +206,31 @@ final class TileStore implements AutoCloseable {
         }
     }
 
-    private static Built pack(TileKey key, TileMesh m, boolean draft) {
-        ByteBufferBuilder memory = new ByteBufferBuilder(m.vertices() * BYTES_PER_VERTEX);
-        BufferBuilder builder = new BufferBuilder(memory, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+    private Built pack(TileKey key, TileMesh m, boolean draft) {
+        int slot = arena.slot();
+        if (slot < 0) throw new IllegalStateException("No room for more squares");
+        int foot = (int) Math.floor(m.minY()), n = m.vertices();
+        // (Nothing after this can fail: the number and the bytes are given back only with the square.)
+        ByteBuffer out = MemoryUtil.memAlloc(n * Arena.VERTEX);
+        float side = (float) Arena.STEPS_CELL / key.cell();
         float[] p = m.pos();
-        for (int v = 0; v < m.vertices(); v++) {
+        for (int v = 0; v < n; v++) {
+            out.putShort((short) Math.round(p[v * 3] * side));
+            out.putShort((short) Math.min(Short.MAX_VALUE, Arena.LOWEST + Math.round((p[v * 3 + 1] - foot) * Arena.STEPS_Y)));
+            out.putShort((short) Math.round(p[v * 3 + 2] * side));
+            out.putShort((short) slot);
             // (The material and the mark of trees ride in the fourth byte of the colour.)
-            builder.addVertex(p[v * 3], p[v * 3 + 1], p[v * 3 + 2]).setColor(m.mat()[v] << 24 | m.rgb()[v] & 0xFFFFFF);
+            int c = m.rgb()[v];
+            out.put((byte) (c >> 16)).put((byte) (c >> 8)).put((byte) c).put(m.mat()[v]);
         }
-        return new Built(key, memory, builder.buildOrThrow(), (long) m.vertices() * BYTES_PER_VERTEX, m.minY(), m.maxY(),
-                m.floors(), draft);
+        out.flip();
+        return new Built(key, out, slot, foot, m.minY(), m.maxY(), m.floors(), m.starts(), m.edges(), draft);
+    }
+
+    private void remove(Tile t) {
+        bytes -= t.bytes;
+        arena.free(t.place);
+        arena.release(t.slot);
     }
 
     /** Works a square out; only the full one is kept on disk. */
@@ -266,25 +289,19 @@ final class TileStore implements AutoCloseable {
             Built b = built.poll();
             if (b == null) break;
             any = true;
-            VertexBuffer buffer = new VertexBuffer(VertexBuffer.Usage.STATIC);
-            buffer.bind();
-            buffer.upload(b.data()); // (closes the data)
-            b.memory().close();
-            Tile tile = new Tile(buffer, b.minY(), b.maxY(), b.bytes(), b.draft());
+            TileKey k = b.key();
+            arena.place(b.slot(), k.minX(), b.foot(), k.minZ(), (float) k.cell() / Arena.STEPS_CELL);
+            Tile tile = new Tile(arena.put(b.data()), b);
+            b.free();
             tile.used = frame;
-            tile.floors = b.floors();
-            Tile before = tiles.put(b.key(), tile);
-            if (before != null) {
-                bytes -= before.bytes;
-                before.buffer.close();
-            }
+            Tile before = tiles.put(k, tile);
+            if (before != null) remove(before);
             arrived.add(b.key());
             bytes += tile.bytes;
             made++;
             arrivals++;
         }
         if (any) {
-            VertexBuffer.unbind();
             // (Threads that rested because too much was waiting go on at once.)
             synchronized (queue) {
                 queue.notifyAll();
@@ -306,8 +323,7 @@ final class TileStore implements AutoCloseable {
         // (Down to nine tenths, so that this does not run every frame.)
         for (Map.Entry<TileKey, Tile> e : old) {
             if (bytes <= limit * 9 / 10) break;
-            bytes -= e.getValue().bytes;
-            e.getValue().buffer.close();
+            remove(e.getValue());
             gone.add(e.getKey());
             dropped++;
         }
@@ -342,7 +358,7 @@ final class TileStore implements AutoCloseable {
             queue.clear();
             queue.notifyAll();
         }
-        tiles.values().forEach(t -> t.buffer.close());
+        arena.close();
         tiles.clear();
     }
 }

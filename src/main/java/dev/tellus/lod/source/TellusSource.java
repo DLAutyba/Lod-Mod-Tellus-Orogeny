@@ -104,7 +104,7 @@ public final class TellusSource implements TerrainSource {
             throw new IllegalStateException(e);
         }
         // (The last part is changed when this mod reads the land differently, so that what is kept is made anew.)
-        return level.getSeed() + "|" + generator.settings() + "|" + algorithm + "|10";
+        return level.getSeed() + "|" + generator.settings() + "|" + algorithm + "|14";
     }
 
     private static boolean same(TerrainEngine a, TerrainEngine b) {
@@ -177,9 +177,9 @@ public final class TellusSource implements TerrainSource {
             }
 
             @Override
-            public int[] treeFaces(int tree) {
+            public int[] treeFaces(int tree, boolean coarse) {
                 // (A few thousand shapes at most, each worked out once.)
-                return TREE_FACES.computeIfAbsent(tree, t -> TreeFaces.of(blocksOf(t)));
+                return TREE_FACES.computeIfAbsent(coarse ? ~tree : tree, t -> coarse ? TreeFaces.coarse(blocksOf(tree)) : TreeFaces.of(blocksOf(tree)));
             }
 
             @Override
@@ -465,12 +465,14 @@ public final class TellusSource implements TerrainSource {
             // Deeper water is darker.
             double deep = Math.min(1, (c.waterTop - ground) / 60.0);
             // (In steps, so that open water is even over wide stretches and takes little of the video card.)
-            out.rgb = WATER | mix(0x3F76C4, 0x1C3C78, Math.rint(deep * 12) / 12);
+            // (As the blocks of water close by come out: tint, depth, and the grey of the picture.)
+            out.rgb = WATER | mix(0x000000, mix(PLAIN_TINTS[2], 0x10204A, Math.rint(deep * 12) / 16), 0.694);
         } else {
             out.y = ground + 1;
             if (cell > (draft ? DRAFT_BIOME_CELL : BIOME_CELL)) {
                 // Over kilometres between points the biomes cannot be told apart, and they cost most of the time.
-                out.rgb = MapColors.height(ground);
+                // (Its greens are those of a map, not of grass as it looks in the game: taken down to that.)
+                out.rgb = mix(0x000000, MapColors.height(ground), 0.6 + 0.35 * Math.max(0, Math.min(1, (ground - 120) / 140.0)));
                 return;
             }
             int biome = engine.biome(x, z, c);
@@ -484,27 +486,29 @@ public final class TellusSource implements TerrainSource {
      * Ground with its woods. Where points are close, single crowns stand up (not where the game will grow its trees,
      * but as many of them); farther off the whole wood lifts the ground a little and colours it.
      */
-    private static void land(int x, int z, int cell, int biome, int ground, boolean treesApart, Point out) {
+    private void land(int x, int z, int cell, int biome, int ground, boolean treesApart, Point out) {
         int trees = Biomes.isRiver(biome) ? 0 : MapColors.trees(biome);
+        int[] tint = tints.at(biome, x, z);
+        int bare = ground(biome, tint);
         // (Where the trees are put up one by one, the ground under them stays the ground.)
-        if (treesApart) out.rgb = MapColors.ground(biome);
+        if (treesApart) out.rgb = bare;
         else if (cell <= CROWN_CELL && trees > 0) {
             // One crown to four by four blocks, at the same places at every spacing; finer points also round it off.
             int h = scatter(x & ~3, z & ~3), inX = x & 3, inZ = z & 3;
             boolean corner = cell < 4 && (inX == 0 || inX + cell >= 4) && (inZ == 0 || inZ + cell >= 4);
             if (!corner && (h & 127) < trees * 127 / 100) {
                 out.y += 4 + (h >>> 8 & 3);
-                out.rgb = mix(MapColors.leaves(biome), 0x000000, 0.2 + (h >>> 12 & 7) / 40.0);
+                out.rgb = mix(leaves(biome, tint), 0x000000, (h >>> 12 & 7) / 40.0);
             } else {
-                out.rgb = MapColors.ground(biome);
+                out.rgb = bare;
             }
         } else {
             out.y += 5 * trees / 100f;
             // Not one flat colour for a whole wood: here more of the crowns shows, there more of the ground.
-            int average = MapColors.biome(biome);
+            int average = Biomes.isRiver(biome) ? MapColors.biome(biome) : mix(bare, leaves(biome, tint), trees / 100.0);
             if (trees > 0) {
                 boolean wood = (scatter(x, z) & 127) < trees * 127 / 100;
-                int speck = wood ? mix(MapColors.leaves(biome), 0x000000, 0.2) : MapColors.ground(biome);
+                int speck = wood ? leaves(biome, tint) : bare;
                 out.rgb = mix(average, speck, SPECKLE);
             } else {
                 out.rgb = mix(average, (scatter(x, z) & 1) == 0 ? 0x000000 : 0xFFFFFF, 0.04);
@@ -513,7 +517,26 @@ public final class TellusSource implements TerrainSource {
         // Low shores are sandy, so that a coast has its edge; high land is a little lighter than low.
         int above = ground - EngineSettings.SEA_LEVEL;
         if (above <= 0 && !Biomes.isRiver(biome)) out.rgb = mix(out.rgb, SAND, 0.6);
-        else out.rgb = mix(out.rgb, 0xFFFFFF, Math.min(0.18, Math.max(0, above - 40) / 1200.0));
+        else out.rgb = mix(out.rgb, 0xFFFFFF, Math.min(0.06, Math.max(0, above - 40) / 3000.0));
+    }
+
+    /** The mean brightness of the grey pictures of grass and of leaves (with the shade in their holes and on their sides). */
+    private static final double GRASS = 0.577, LEAVES = 0.38;
+
+    /**
+     * The ground of a biome as its blocks look from afar: grass is the tint of the biome times the grey of its picture.
+     * (The colours of the map are the bare tints, nearly twice as bright.)
+     */
+    private static int ground(int biome, int[] tint) {
+        int c = MapColors.ground(biome), r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+        return g > 0.9 * r && b < 0.68 * g ? mix(0x000000, tint[0], GRASS) : c;
+    }
+
+    private static int leaves(int biome, int[] tint) {
+        String name = Biomes.name(biome);
+        if (name.contains("cherry")) return 0xC493A6;
+        return mix(0x000000, name.contains("taiga") || name.contains("grove") || name.contains("montane") ? 0x619961
+                : name.contains("birch") ? 0x80A755 : tint[1], LEAVES);
     }
 
     private static int scatter(int x, int z) {

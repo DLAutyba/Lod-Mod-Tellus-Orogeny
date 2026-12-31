@@ -282,13 +282,13 @@ class LodCoreTest {
     @Test
     void closeByTheBlocksOfTheGameAreChosen() {
         TellusSource source = new TellusSource(new TerrainEngine(12345L, EngineSettings.defaults()));
-        for (int level = 0; level <= 3; level++) {
+        for (int level = 0; level <= 6; level++) {
             TileKey key = new TileKey(level, 3, -2);
             TileGrid g = TileGrid.sample(key, source.reader());
             int textured = 0;
             for (int m : g.mat()) if (m != 0) textured++;
-            // Up to four blocks between points every point has its blocks; wider, none.
-            assertEquals(key.cell() <= 4 ? g.mat().length : 0, textured, "level " + level);
+            // Up to some spacing every point has its blocks; wider, none.
+            assertEquals(key.cell() <= TerrainSource.BLOCK_CELL ? g.mat().length : 0, textured, "level " + level);
             TileMesh mesh = TileMesh.build(key, g, source.reader());
             // Nothing stands up into the sky.
             for (int x = -40; x < 40; x += 7) {
@@ -296,6 +296,14 @@ class LodCoreTest {
                 for (float h : far.y()) assertTrue(h > -1100 && h < 800, "height " + h);
             }
             assertEquals(mesh.vertices(), mesh.mat().length);
+            // Sorted by the way they look, and none before the edge of its group.
+            assertEquals(mesh.vertices(), mesh.starts()[TileMesh.GROUPS]);
+            for (int k = 0; k < TileMesh.BOTH; k++) {
+                for (int v = mesh.starts()[k]; v < mesh.starts()[k + 1]; v++) {
+                    float at = mesh.pos()[v * 3 + (k % 6 < 2 ? 1 : k % 6 < 4 ? 0 : 2)];
+                    assertTrue(k % 2 == 0 ? at >= mesh.edges()[k] : at <= mesh.edges()[k], "group " + k);
+                }
+            }
             for (byte m : mesh.mat()) assertTrue((m & 127) < Materials.COUNT);
         }
         // A first quick picture has none.

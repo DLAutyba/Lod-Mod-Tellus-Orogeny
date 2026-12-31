@@ -57,6 +57,15 @@ final class ChunkReader {
                 case "dark_oak_log" -> Materials.DARK_OAK_LOG;
                 case "jungle_log", "mangrove_log" -> Materials.JUNGLE_LOG;
                 case "cherry_log" -> Materials.CHERRY_LOG;
+                case "short_grass" -> Materials.SHORT_GRASS;
+                case "fern" -> Materials.FERN;
+                case "tall_grass" -> Materials.TALL_GRASS;
+                case "large_fern" -> Materials.LARGE_FERN;
+                case "dead_bush" -> Materials.DEAD_BUSH;
+                case "poppy", "red_tulip", "rose_bush" -> Materials.POPPY;
+                case "cornflower", "blue_orchid", "allium", "lilac" -> Materials.CORNFLOWER;
+                case "oxeye_daisy", "azure_bluet", "white_tulip", "lily_of_the_valley" -> Materials.OXEYE_DAISY;
+                case "dandelion", "orange_tulip", "sunflower" -> Materials.DANDELION;
                 default -> Materials.NONE;
             };
         });
@@ -77,7 +86,7 @@ final class ChunkReader {
     private static void column(Level level, LevelChunk chunk, BlockPos.MutableBlockPos pos, int x, int z, int bottom,
                                RealChunks.Chunk out, int at) {
         int y = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x & 15, z & 15);
-        int crownTop = 0, crownFrom = 0, leaf = 0, stem = 0, snow = 0, deep = 0;
+        int crownTop = 0, crownFrom = 0, leaf = 0, stem = 0, snow = 0, deep = 0, plant = 0, plantY = 0;
         BlockState state = Blocks.AIR.defaultBlockState();
         for (; y >= bottom; y--) {
             state = chunk.getBlockState(pos.set(x, y, z));
@@ -96,14 +105,19 @@ final class ChunkReader {
                 snow = 6;
                 continue;
             }
-            // Grass, flowers, torches and the like are not seen from afar; under a crown there is air down to the ground.
+            // Grass and flowers are kept if they stand on the ground; under a crown there is air down to it.
             boolean solid = !state.getFluidState().isEmpty() || !state.getCollisionShape(level, pos).isEmpty();
             if (solid) break;
+            if (!state.isAir()) {
+                plant = material(state.getBlock());
+                plantY = y;
+            }
             if (crownTop != 0 && ++deep > DEEPEST) break;
         }
         pos.set(x, y, z);
         int top = y + 1;
         out.y()[at] = (short) top;
+        if (plantY == top && plant >= Materials.SHORT_GRASS && plant <= Materials.DANDELION) out.plant()[at] = (byte) plant;
         if (crownTop != 0) {
             // (With a trunk in it the crown ends where its lowest leaves are, and the trunk goes on to the ground.)
             out.to()[at] = (short) crownTop;

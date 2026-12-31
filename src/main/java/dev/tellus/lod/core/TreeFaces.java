@@ -43,6 +43,43 @@ public final class TreeFaces {
         return out;
     }
 
+    /**
+     * The same tree of cubes of two blocks, for where the ground is of such cells too: a cube where a good part of its
+     * eight blocks are leaves, and the trunk as it is up to the crown.
+     */
+    public static int[] coarse(int[] blocks) {
+        int each = TerrainSource.TREE_BLOCK;
+        java.util.Map<Integer, int[]> cubes = new java.util.TreeMap<>(); // (how many, of which)
+        int lowest = Integer.MAX_VALUE;
+        for (int i = 0; i < blocks.length; i += each) {
+            if (blocks[i + 3] >= Materials.OAK_LOG) continue;
+            int[] c = cubes.computeIfAbsent(spot(blocks[i] >> 1, blocks[i + 1] >> 1, blocks[i + 2] >> 1), k -> new int[2]);
+            c[0]++;
+            c[1] = blocks[i + 3];
+        }
+        List<Integer> out = new ArrayList<>();
+        for (int need = 3; out.isEmpty() && need > 0; need--) { // (a thin crown is not lost)
+            for (var e : cubes.entrySet()) {
+                if (e.getValue()[0] < need) continue;
+                int k = e.getKey(), y = (k >> 8 & 255) - 64;
+                lowest = Math.min(lowest, y * 2);
+                out.addAll(List.of((k >> 16) - 64, y, (k & 255) - 64, e.getValue()[1], 0));
+            }
+        }
+        int[] crown = of(out.stream().mapToInt(Integer::intValue).toArray());
+        for (int i = 0; i < crown.length; i += EACH) for (int k = 1; k < 7; k++) crown[i + k] *= 2;
+        out.clear();
+        for (int i = 0; i < blocks.length; i += each) {
+            // (Boughs inside the crown are not seen; without a crown all is trunk.)
+            if (blocks[i + 3] < Materials.OAK_LOG || blocks[i + 1] >= lowest) continue;
+            for (int k = 0; k < each; k++) out.add(blocks[i + k]);
+        }
+        int[] trunk = of(out.stream().mapToInt(Integer::intValue).toArray());
+        int[] both = java.util.Arrays.copyOf(crown, crown.length + trunk.length);
+        System.arraycopy(trunk, 0, both, crown.length, trunk.length);
+        return both;
+    }
+
     /** The one of x, y, z (0..2) that faces of this way run along in this pass. */
     private static int axis(int way, int pass) {
         int first = way == EAST || way == WEST ? 1 : 0, second = way == UP || way == DOWN || way == EAST || way == WEST ? 2 : 1;

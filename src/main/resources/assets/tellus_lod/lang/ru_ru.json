@@ -8,6 +8,14 @@
   "tellus_lod.configuration.distance": "Дальность (чанки)",
   "tellus_lod.configuration.memory_mb": "Предел видеопамяти (МБ)",
   "tellus_lod.configuration.disk_cache": "Хранить на диске",
-  "tellus_lod.configuration.sharpness": "Чёткость (от 1.5 до 3)",
-  "tellus_lod.configuration.threads": "Потоки (0 = авто)"
+  "tellus_lod.configuration.sharpness": "Чёткость (от 1.5 до 8)",
+  "tellus_lod.configuration.threads": "Потоки (0 = авто)",
+  "tellus_lod.configuration.smooth_edges": "Сглаживать края",
+  "tellus_lod.configuration.auto_quality": "Подбирать качество само",
+  "tellus_lod.configuration.resolution": "Разрешение дальней земли",
+  "tellus_lod.configuration.haze": "Дымка (%)",
+  "tellus_lod.configuration.colour": "Сочность цветов (%)",
+  "tellus_lod.configuration.curvature_radius": "Кривизна мира (тыс. блоков, 0 = нет)",
+  "tellus_lod.configuration.upload_ms": "Время на загрузку за кадр (мс)",
+  "tellus_lod.configuration.disk_mb": "Предел кэша на диске (МБ)"
 }

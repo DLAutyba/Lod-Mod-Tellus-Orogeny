@@ -28,23 +28,23 @@ public final class RealChunks {
     /** Points farther apart than this take no real chunks: a column of one block would stand for far too much. */
     public static final int MOST_CELL = 8;
     static final int REGION = 32;
-    private static final int MOST_LOADED = 48, FORMAT = 1;
+    private static final int MOST_LOADED = 48, FORMAT = 2;
 
     /**
      * One chunk, column by column (z * 16 + x). {@code y}: the face on top of the ground; {@code rgb} and {@code mat}
      * as of {@link TileGrid}. A crown from {@code from} to {@code to} where the two differ, of {@code leaf} in
-     * {@code leafRgb}; under it a trunk of {@code stem}, or none. Not changed once given to {@link #put}.
+     * {@code leafRgb}; under it a trunk of {@code stem}, or none. {@code plant} grows on the ground. Not changed once given to {@link #put}.
      */
-    public record Chunk(short[] y, int[] rgb, short[] mat, short[] from, short[] to, int[] leafRgb, byte[] leaf, byte[] stem) {
+    public record Chunk(short[] y, int[] rgb, short[] mat, short[] from, short[] to, int[] leafRgb, byte[] leaf, byte[] stem, byte[] plant) {
         public static Chunk empty() {
             return new Chunk(new short[256], new int[256], new short[256], new short[256], new short[256], new int[256],
-                    new byte[256], new byte[256]);
+                    new byte[256], new byte[256], new byte[256]);
         }
 
         boolean same(Chunk o) {
             return Arrays.equals(y, o.y) && Arrays.equals(rgb, o.rgb) && Arrays.equals(mat, o.mat) && Arrays.equals(from, o.from)
                     && Arrays.equals(to, o.to) && Arrays.equals(leafRgb, o.leafRgb) && Arrays.equals(leaf, o.leaf)
-                    && Arrays.equals(stem, o.stem);
+                    && Arrays.equals(stem, o.stem) && Arrays.equals(plant, o.plant);
         }
     }
 
@@ -123,7 +123,7 @@ public final class RealChunks {
                 int at = j * w + i, in = (z & 15) * 16 + (x & 15);
                 grid.y()[at] = c.y[in];
                 grid.rgb()[at] = c.rgb[in];
-                grid.mat()[at] = c.mat[in] & 0xFFFF;
+                grid.mat()[at] = Materials.planted(c.mat[in] & 0xFFFF, c.plant[in]);
                 cover.real[at] = true;
                 cover.from[at] = c.from[in];
                 cover.to[at] = c.to[in];
@@ -163,7 +163,8 @@ public final class RealChunks {
         if (dir == null || !Files.isRegularFile(file(x, z))) return r;
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(
                 new InflaterInputStream(Files.newInputStream(file(x, z)))))) {
-            if (in.readInt() != FORMAT) return r;
+            int format = in.readInt();
+            if (format < 1 || format > FORMAT) return r;
             for (int i; (i = in.readShort()) >= 0; ) {
                 Chunk c = Chunk.empty();
                 for (int k = 0; k < 256; k++) c.y[k] = in.readShort();
@@ -174,6 +175,7 @@ public final class RealChunks {
                 for (int k = 0; k < 256; k++) c.leafRgb[k] = in.readInt();
                 in.readFully(c.leaf);
                 in.readFully(c.stem);
+                if (format > 1) in.readFully(c.plant); // (the first files had none)
                 r.chunks[i] = c;
             }
         } catch (IOException | IndexOutOfBoundsException e) {
@@ -207,6 +209,7 @@ public final class RealChunks {
                     for (int v : c.leafRgb) out.writeInt(v);
                     out.write(c.leaf);
                     out.write(c.stem);
+                    out.write(c.plant);
                 }
                 out.writeShort(-1);
             }
