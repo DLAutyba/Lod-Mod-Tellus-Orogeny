@@ -44,7 +44,9 @@ public final class SodiumOptions implements ConfigEntryPoint {
                 .addOption(number("colour", LodConfig.COLOUR, 100, 160, 2, v -> v + "%"))
                 .addOption(number("curvature_radius", LodConfig.CURVATURE, 0, 20000, 500, Integer::toString));
         var work = b.createOptionGroup()
-                .addOption(number("threads", LodConfig.THREADS, 0, 16, 1, v -> v == 0 ? "auto" : Integer.toString(v)).setApplyHook(s -> LodClient.reload()))
+                .addOption(number("threads", LodConfig.THREADS, 0, 16, 1, Integer::toString)
+                        .setValueFormatter(v -> v == 0 ? text("resolution.auto") : Component.literal(Integer.toString(v)))
+                        .setApplyHook(s -> LodClient.reload()))
                 .addOption(number("upload_ms", LodConfig.UPLOAD, 1, 16, 1, v -> v + " ms"))
                 .addOption(bool("disk_cache", LodConfig.DISK_CACHE).setApplyHook(s -> LodClient.reload()))
                 .addOption(number("disk_mb", LodConfig.DISK_MB, 128, 16384, 128, v -> v + " MB").setApplyHook(s -> LodClient.reload()));

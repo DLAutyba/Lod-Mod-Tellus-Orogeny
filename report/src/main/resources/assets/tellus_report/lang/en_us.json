@@ -1,0 +1,7 @@
+{
+  "key.categories.tellus_report": "Tellus Report",
+  "key.tellus_report.write": "Write a problem report",
+  "tellus_report.written": "Report written: %s (send this file and the screenshot in tellus_report/screenshots)",
+  "tellus_report.failed": "The report could not be written: %s",
+  "tellus_report.note": "Note added. Press F8 to write the report."
+}

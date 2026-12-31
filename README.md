@@ -3,7 +3,7 @@
 Far terrain (LOD) for [Tellus Orogeny](https://github.com/DLAutyba/tellus-orogeny) on **Minecraft 1.21.1 / NeoForge**.
 The land is worked out straight from the generator, without generating chunks.
 
-> **Status: experimental test mod (0.28.0).** A small "child" project of Tellus Orogeny by the same author, to try
+> **Status: experimental test mod (0.29.0).** A small "child" project of Tellus Orogeny by the same author, to try
 > out far terrain. It is not finished, may break, is slower and coarser than mature LOD mods, and is not a part of
 > the main mod. Back up worlds you care about. Описание по-русски: [docs/HANDOFF.md](docs/HANDOFF.md).
 
@@ -26,6 +26,18 @@ The jar is in [`dist/`](dist). Put it into `mods` next to Tellus Orogeny and rem
 
 - **K** turns the far terrain on and off, **F3** shows its counters (`Tellus LOD` lines).
 - Settings: with Sodium, a **Tellus LOD** section in Video Settings; else Mods → Tellus LOD → Config, or `config/tellus_lod-client.toml`.
+
+## Reporting a problem
+
+`dist/tellus_report-1.0.0.jar` is a separate little mod, not needed to play. With it in `mods`:
+
+1. Say what is wrong in chat: `/tellusreport the forest flickers when I turn`.
+2. Press **F8** while the problem is on the screen.
+3. Send `tellus_report/report-….txt` and the picture in `tellus_report/screenshots/` from the game folder.
+
+The file holds the machine (processor threads, memory, video card), the mods, the frame rate of the last 30 seconds
+with its 1% low, the settings and counters of Tellus LOD, the warnings and errors since the start and the last crash.
+The computer user's name, tokens and addresses are taken out. Nothing is sent anywhere. Read the file before you send it.
 
 ## Features (current)
 

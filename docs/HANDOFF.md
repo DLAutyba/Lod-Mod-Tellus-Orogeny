@@ -1,6 +1,6 @@
 # Tellus LOD: всё о проекте
 
-Состояние на 30.12.2026, версия 0.28.0.
+Состояние на 30.12.2026, версия 0.29.0.
 
 ## Что это
 
@@ -13,12 +13,12 @@
 | Tellus Orogeny | 0.8.18 и новее; собрано с 0.8.26, на 0.8.18 прошли тесты (в игре не запускалась) |
 | Репозиторий | https://github.com/DLAutyba/Lod-Mod-Tellus-Orogeny |
 | Ветка | `claude/hopeful-euler-6w6iq5` |
-| Готовый мод | `dist/tellus_lod-0.28.0.jar` |
+| Готовый мод | `dist/tellus_lod-0.29.0.jar` |
 
 ## Установка
 
 1. Minecraft 1.21.1 с NeoForge.
-2. В папку `mods` положить `tellus_orogeny-0.8.26.jar` и `tellus_lod-0.28.0.jar`, старую версию `tellus_lod` удалить.
+2. В папку `mods` положить `tellus_orogeny-0.8.26.jar` и `tellus_lod-0.29.0.jar`, старую версию `tellus_lod` удалить.
 3. Открыть мир с генератором Tellus Orogeny. Мод работает только в его верхнем мире, в одиночной игре и у хоста LAN.
 
 Клавиша **K** включает и выключает, **F3** показывает строки `Tellus LOD`, настройки: с Sodium 0.8+ раздел Tellus LOD в настройках видео, без него Mods → Tellus LOD → Config.
@@ -119,3 +119,8 @@ cd Lod-Mod-Tellus-Orogeny
 ```
 
 Нужна JDK 21 и интернет при первой сборке.
+
+## Как сообщить о проблеме
+
+Положить `tellus_report-1.0.0.jar` в `mods`. В чате написать `/tellusreport что не так`, нажать **F8**, прислать
+`tellus_report/report-….txt` и снимок из `tellus_report/screenshots/`.

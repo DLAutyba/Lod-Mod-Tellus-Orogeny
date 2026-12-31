@@ -607,6 +607,27 @@ public final class LodClient {
         event.setCanceled(true);
     }
 
+    /**
+     * What the mod is doing, a line to a thing, for the report mod (which asks by name through reflection, so that it
+     * works without this mod too).
+     */
+    public static List<String> diagnostics() {
+        List<String> out = new ArrayList<>();
+        out.add("enabled " + LodConfig.ENABLED.get() + ", distance " + LodConfig.DISTANCE.get() + ", auto " + LodConfig.AUTO.get()
+                + ", sharpness " + LodConfig.DETAIL.get() + ", memory_mb " + LodConfig.MEMORY.get() + ", resolution " + LodConfig.RESOLUTION.get()
+                + ", smooth " + LodConfig.SMOOTH.get() + ", haze " + LodConfig.HAZE.get() + ", colour " + LodConfig.COLOUR.get()
+                + ", curvature " + LodConfig.CURVATURE.get() + ", threads " + LodConfig.THREADS.get() + ", disk " + LodConfig.DISK_CACHE.get());
+        if (store == null) {
+            out.add("no far terrain in this world");
+            return out;
+        }
+        out.add("drawn " + drawn + " (" + vertices / 1000 + "k vertices), hidden " + hidden + ", waiting " + wanted
+                + ", zoom " + String.format("%.1f", lastZoom) + ", video memory told " + videoMb + " MB");
+        out.add(store.stats());
+        out.add("quality now: sharpness " + String.format("%.2f", QUALITY.detail()) + ", budget " + autoBudget + " MB");
+        return out;
+    }
+
     private static void debug(CustomizeGuiOverlayEvent.DebugText event) {
         if (!Minecraft.getInstance().getDebugOverlay().showDebugScreen()) return;
         if (store == null) {
