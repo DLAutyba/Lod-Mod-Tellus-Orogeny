@@ -116,13 +116,23 @@ public record TileMesh(float[] pos, int[] rgb, byte[] mat, float minY, float max
             }
         }
         float far = n * cell;
-        for (int i = 0; i < n; i++) {
-            float a = i * cell, c = a + cell;
-            float north = y[w + i + 1], south = y[n * w + i + 1], west = y[(i + 1) * w + 1], east = y[(i + 1) * w + n];
-            b.skirt(a, 0, c, 0, north, depth, base[w + i + 1], blocks[w + i + 1], SIDE_Z);
-            b.skirt(c, far, a, far, south, depth, base[n * w + i + 1], blocks[n * w + i + 1], SIDE_Z);
-            b.skirt(0, c, 0, a, west, depth, base[(i + 1) * w + 1], blocks[(i + 1) * w + 1], SIDE_X);
-            b.skirt(far, a, far, c, east, depth, base[(i + 1) * w + n], blocks[(i + 1) * w + n], SIDE_X);
+        // Along each edge, turned outward; what is alike in a row hangs as one.
+        for (int edge = 0; edge < 4; edge++) {
+            int first = edge == 0 ? w + 1 : edge == 1 ? n * w + 1 : edge == 2 ? w + 1 : w + n, along = edge < 2 ? 1 : w;
+            for (int from = 0, to; from < n; from = to) {
+                int at = first + from * along;
+                for (to = from + 1; to < n; to++) {
+                    int next = first + to * along;
+                    if (y[next] != y[at] || base[next] != base[at] || blocks[next] != blocks[at]) break;
+                }
+                float lo = from * cell, hi = to * cell;
+                switch (edge) {
+                    case 0 -> b.skirt(lo, 0, hi, 0, y[at], depth, base[at], blocks[at], SIDE_Z);
+                    case 1 -> b.skirt(hi, far, lo, far, y[at], depth, base[at], blocks[at], SIDE_Z);
+                    case 2 -> b.skirt(0, hi, 0, lo, y[at], depth, base[at], blocks[at], SIDE_X);
+                    default -> b.skirt(far, lo, far, hi, y[at], depth, base[at], blocks[at], SIDE_X);
+                }
+            }
         }
         return b.finish(min - depth, max, floors);
     }

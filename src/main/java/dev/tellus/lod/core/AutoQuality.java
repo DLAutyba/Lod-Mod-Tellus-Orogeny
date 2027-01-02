@@ -46,8 +46,9 @@ public final class AutoQuality {
     public double update(double seconds, int fps, int cap, long bytes, long limit) {
         since += Math.min(seconds, 0.5);
         if (since < PAUSE) return detail;
-        // (A game that runs well at sixty frames is fine enough to be made finer; below forty it is made coarser.)
-        double low = Math.min(40, cap * 0.65), enough = Math.min(58, cap * 0.9);
+        // (Frames come first: finer only with more than a hundred of them, coarser below ninety. Where the game or the
+        // screen gives fewer, by what it gives.)
+        double low = Math.min(90, cap * 0.65), enough = Math.min(115, cap * 0.9);
         double finer = Math.min(MOST, detail + STEP);
         // (The squares go by the square of the sharpness.)
         if ((bytes > limit * 9 / 10 || fps < low) && detail > LEAST) {

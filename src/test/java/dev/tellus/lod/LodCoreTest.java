@@ -275,8 +275,24 @@ class LodCoreTest {
             out.y = 63;
             out.rgb = TerrainSource.WATER | 0x3F76C4;
         };
-        // One top and the four skirts of 32 faces each.
-        assertEquals((1 + 4 * 32) * 4, TileMesh.build(new TileKey(0, 0, 0), sea).vertices());
+        // One top and the four skirts, each of one face as long as the edge.
+        TileMesh m = TileMesh.build(new TileKey(0, 0, 0), sea);
+        assertEquals(5 * 4, m.vertices());
+        float round = 0;
+        for (int q = 0; q < m.vertices(); q += 4) {
+            if (m.pos()[q * 3 + 1] == m.pos()[q * 3 + 4] && m.pos()[q * 3 + 1] == m.pos()[q * 3 + 7]) continue; // (the top)
+            float long0 = 0;
+            for (int k : new int[] {0, 2}) {
+                float lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE;
+                for (int v = q; v < q + 4; v++) {
+                    lo = Math.min(lo, m.pos()[v * 3 + k]);
+                    hi = Math.max(hi, m.pos()[v * 3 + k]);
+                }
+                long0 += hi - lo;
+            }
+            round += long0;
+        }
+        assertEquals(4 * 32, round, "the skirts go all round");
     }
 
     @Test
@@ -405,11 +421,38 @@ class LodCoreTest {
     }
 
     @Test
+    void aWideCellShowsWhatMostOfItIs() throws Exception {
+        RealChunks.Chunk c = RealChunks.Chunk.empty();
+        java.util.Arrays.fill(c.y(), (short) 100);
+        java.util.Arrays.fill(c.mat(), (short) Materials.cell(1, 2));
+        java.util.Arrays.fill(c.rgb(), 0x406020);
+        // A lone stone where the cell begins, and a crown over most of it but not there.
+        c.mat()[0] = (short) Materials.cell(5, 5);
+        c.y()[0] = 104;
+        for (int z = 0; z < 4; z++) {
+            for (int x = 1; x < 4; x++) {
+                c.from()[z * 16 + x] = 103;
+                c.to()[z * 16 + x] = 107;
+            }
+        }
+        RealChunks real = new RealChunks(null);
+        real.put(0, 0, c);
+        TileGrid grid = new TileGrid(new float[TileGrid.WIDTH * TileGrid.WIDTH], new int[TileGrid.WIDTH * TileGrid.WIDTH],
+                new int[TileGrid.WIDTH * TileGrid.WIDTH], new TileGrid.Trees());
+        RealChunks.Cover cover = real.apply(new TileKey(2, 0, 0), grid);
+        int at = TileGrid.WIDTH + 1;
+        assertEquals(Materials.cell(1, 2), grid.mat()[at] & 0xFFFF);
+        assertEquals(100, grid.y()[at]);
+        assertEquals(0x406020, grid.rgb()[at]);
+        assertTrue(cover.to[at] == 107 && cover.from[at] == 103, "crowned");
+    }
+
+    @Test
     void meshFromTheEngine() {
         TellusSource source = new TellusSource(new TerrainEngine(12345L, EngineSettings.defaults()));
         for (int level = 2; level <= 8; level += 3) { // one level per way of reading
             TileMesh m = TileMesh.build(new TileKey(level, 1, -1), source.reader());
-            assertTrue(m.vertices() >= 4 * 32 * 4 && m.vertices() <= (3 * 32 * 32 + 4 * 32) * 4 && m.vertices() % 4 == 0);
+            assertTrue(m.vertices() >= 5 * 4 && m.vertices() <= (3 * 32 * 32 + 4 * 32) * 4 && m.vertices() % 4 == 0);
             assertTrue(m.minY() > -1600 && m.maxY() < 800 && m.minY() < m.maxY());
         }
     }

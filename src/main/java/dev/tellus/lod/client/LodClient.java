@@ -465,11 +465,11 @@ public final class LodClient {
                 double nearest = k.distance(eye.x, eye.z), farthest = nearest + k.size() * 1.5;
                 if (!frustum.isVisible(new AABB(k.minX() - TREE_REACH, t.minY - farthest * farthest * curve, k.minZ() - TREE_REACH,
                         k.minX() + k.size() + TREE_REACH, t.maxY - nearest * nearest * curve, k.minZ() + k.size() + TREE_REACH))) continue;
-                // Only the faces that look this way; and no trees where all of them would stand aside for the game's.
+                // Only the faces that look this way; and no trees nor plants where the game's chunks cover the whole square.
                 boolean trees = farthest(k, eye) + TREE_REACH * 1.5 > sunk;
                 int from = -1;
                 for (int g = 0; g <= TileMesh.GROUPS; g++) {
-                    boolean show = g < TileMesh.GROUPS && t.starts[g + 1] > t.starts[g] && (trees || g < TileMesh.TREES || g == TileMesh.BOTH)
+                    boolean show = g < TileMesh.GROUPS && t.starts[g + 1] > t.starts[g] && (trees || g < TileMesh.TREES)
                             && faces(t.edges, g, eye.x - k.minX(), eye.y, eye.z - k.minZ(), curve > 0);
                     if (show && from < 0) from = t.starts[g];
                     // (Parts beside each other go as one; an empty one between them does not matter.)
@@ -521,13 +521,17 @@ public final class LodClient {
     /** The memory of the video card in MB, where the driver tells it; else 0. */
     private static long videoMemory() {
         var has = GL.getCapabilities();
-        if (has.GL_NVX_gpu_memory_info) return GL11.glGetInteger(0x9047) / 1024; // (dedicated, in KB)
-        if (has.GL_ATI_meminfo) {
+        int kb = 0;
+        if (has.GL_NVX_gpu_memory_info) {
+            kb = GL11.glGetInteger(0x9047); // (dedicated)
+        } else if (has.GL_ATI_meminfo) {
             int[] free = new int[4];
-            GL11.glGetIntegerv(0x87FB, free); // (free for buffers, in KB)
-            return free[0] / 1024;
+            GL11.glGetIntegerv(0x87FB, free); // (free for buffers)
+            kb = free[0];
         }
-        return 0;
+        // (Some drivers answer with nonsense: less than nothing, or more than any card has. Then it is not told.)
+        long mb = kb / 1024;
+        return mb > 0 && mb <= 256 * 1024 ? mb : 0;
     }
 
     /** How many times the view is magnified against the field of view set in the options; 1 when it is not. */

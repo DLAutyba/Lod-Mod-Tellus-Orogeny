@@ -114,22 +114,17 @@ public final class RealChunks {
         int cell = key.cell(), w = TileGrid.WIDTH;
         if (cell > MOST_CELL) return null;
         Cover cover = null;
+        Area area = new Area();
         for (int j = 0; j < w; j++) {
             for (int i = 0; i < w; i++) {
                 int x = key.minX() + (i - 1) * cell, z = key.minZ() + (j - 1) * cell;
                 Chunk c = get(x >> 4, z >> 4);
                 if (c == null) continue;
                 if (cover == null) cover = new Cover();
-                int at = j * w + i, in = (z & 15) * 16 + (x & 15);
-                grid.y()[at] = c.y[in];
-                grid.rgb()[at] = c.rgb[in];
-                grid.mat()[at] = Materials.planted(c.mat[in] & 0xFFFF, c.plant[in]);
+                int at = j * w + i;
                 cover.real[at] = true;
-                cover.from[at] = c.from[in];
-                cover.to[at] = c.to[in];
-                cover.rgb[at] = c.leafRgb[in];
-                cover.leaf[at] = c.leaf[in];
-                cover.stem[at] = c.stem[in];
+                if (cell == 1) column(c, (z & 15) * 16 + (x & 15), grid, cover, at);
+                else area.take(x, z, cell, grid, cover, at);
             }
         }
         TileGrid.Trees trees = grid.trees();
@@ -141,6 +136,92 @@ public final class RealChunks {
         }
         trees.count = kept;
         return cover;
+    }
+
+    private static void column(Chunk c, int in, TileGrid grid, Cover cover, int at) {
+        grid.y()[at] = c.y[in];
+        grid.rgb()[at] = c.rgb[in];
+        grid.mat()[at] = Materials.planted(c.mat[in] & 0xFFFF, c.plant[in]);
+        cover.from[at] = c.from[in];
+        cover.to[at] = c.to[in];
+        cover.rgb[at] = c.leafRgb[in];
+        cover.leaf[at] = c.leaf[in];
+        cover.stem[at] = c.stem[in];
+    }
+
+    /**
+     * What a cell of several blocks shows: the ground that most of it is, in the mean colour of that, and a crown where
+     * at least half of it is under one. A single column of it would be noise: a lone stone in a meadow, a hole in a wood.
+     */
+    private final class Area {
+        /** Of a cell of up to this many blocks each way every one is looked at, of a wider one every second. */
+        private static final int ALL = 4, MOST = ALL * ALL;
+        private final Chunk[] chunk = new Chunk[MOST];
+        private final int[] in = new int[MOST];
+        // (Samples side by side are mostly of one chunk: it is asked for once.)
+        private int lastX = Integer.MIN_VALUE, lastZ;
+        private Chunk last;
+
+        void take(int x0, int z0, int cell, TileGrid grid, Cover cover, int at) {
+            int step = cell <= ALL ? 1 : cell / ALL, n = 0;
+            for (int z = z0; z < z0 + cell; z += step) {
+                for (int x = x0; x < x0 + cell; x += step) {
+                    if (x >> 4 != lastX || z >> 4 != lastZ) {
+                        lastX = x >> 4;
+                        lastZ = z >> 4;
+                        last = get(lastX, lastZ);
+                    }
+                    Chunk c = last;
+                    if (c == null) continue;
+                    chunk[n] = c;
+                    in[n++] = (z & 15) * 16 + (x & 15);
+                }
+            }
+            int best = 0, most = 0, crowned = 0;
+            for (int k = 0; k < n; k++) {
+                if (chunk[k].to[in[k]] > chunk[k].from[in[k]]) crowned++;
+                int same = 0;
+                for (int o = 0; o < n; o++) if (chunk[o].mat[in[o]] == chunk[k].mat[in[k]]) same++;
+                if (same > most) {
+                    most = same;
+                    best = k;
+                }
+            }
+            column(chunk[best], in[best], grid, cover, at);
+            short mat = chunk[best].mat[in[best]];
+            int r = 0, g = 0, b = 0, high = 0;
+            for (int k = 0; k < n; k++) {
+                if (chunk[k].mat[in[k]] != mat) continue;
+                int c = chunk[k].rgb[in[k]];
+                r += c >> 16 & 255;
+                g += c >> 8 & 255;
+                b += c & 255;
+                high += chunk[k].y[in[k]];
+            }
+            grid.rgb()[at] = chunk[best].rgb[in[best]] & TerrainSource.WATER | r / most << 16 | g / most << 8 | b / most;
+            grid.y()[at] = Math.round((float) high / most);
+            // (The plant stays that of the first column of the cell, as often as plants are.)
+            grid.mat()[at] = Materials.planted(mat & 0xFFFF, chunk[0].plant[in[0]]);
+            cover.from[at] = cover.to[at] = 0;
+            if (crowned * 2 < n) return;
+            int from = 0, to = 0, lr = 0, lg = 0, lb = 0, first = -1;
+            for (int k = 0; k < n; k++) {
+                Chunk c = chunk[k];
+                int i = in[k];
+                if (c.to[i] <= c.from[i]) continue;
+                if (first < 0) first = k;
+                from += c.from[i];
+                to += c.to[i];
+                lr += c.leafRgb[i] >> 16 & 255;
+                lg += c.leafRgb[i] >> 8 & 255;
+                lb += c.leafRgb[i] & 255;
+            }
+            cover.from[at] = (short) Math.round((float) from / crowned);
+            cover.to[at] = (short) Math.round((float) to / crowned);
+            cover.rgb[at] = lr / crowned << 16 | lg / crowned << 8 | lb / crowned;
+            cover.leaf[at] = chunk[first].leaf[in[first]];
+            cover.stem[at] = chunk[first].stem[in[first]];
+        }
     }
 
     /** Writes what changed, and lets go of what was not asked for the longest. */
